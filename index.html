@@ -295,7 +295,7 @@ for (let a = 0; a < 3; a++) {
   arenaSign[a] = makeSign(3.4, 0.85, 768, 192); arenaSign[a].mesh.position.set(r.x, 2.7, r.z + 7.4); scene.add(arenaSign[a].mesh);
   drawSign(arenaSign[a], [{ t: 'ARENA ' + (a + 1), size: 50, color: '#93c5fd' }, { t: 'STEP IN A CIRCLE TO FIGHT', size: 44 }]);
 }
-const lobbySign = makeSign(3.6, 1.3, 768, 280); lobbySign.mesh.position.set(0, 2.6, 6); scene.add(lobbySign.mesh);
+const lobbySign = makeSign(3.6, 1.6, 768, 360); lobbySign.mesh.position.set(0, 2.8, 6); scene.add(lobbySign.mesh);
 drawSign(lobbySign, [{ t: 'VR BOXING', size: 70, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 32 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 32 }]);
 const trainSign = makeSign(2.6, 0.6, 640, 150); trainSign.mesh.position.set(RINGS[0].x, 2.4, RINGS[0].z + 7.4); scene.add(trainSign.mesh);
 drawSign(trainSign, [{ t: 'TRAINING RING', size: 50, color: '#4ade80' }, { t: 'step in the green circle', size: 32 }]);
@@ -586,7 +586,7 @@ function makeMqttRoom(mqttLib, cfg) {
     const o = {}; if (!d || typeof d !== 'object') return o;
     if (Array.isArray(d.p)) o.p = d.p.slice(0, 21).map(num);
     if (Array.isArray(d.gl)) o.gl = d.gl.slice(0, 3).map(num);
-    for (const k of ['c', 'hp', 'dz', 'ko', 'ar']) if (k in d) o[k] = num(d[k]);
+    for (const k of ['c', 'hp', 'dz', 'ko', 'ar', 'hm', 'iv', 'ad']) if (k in d) o[k] = num(d[k]);
     return o;
   }
   function onMsg(topic, payload) {
@@ -630,6 +630,8 @@ function makeMqttRoom(mqttLib, cfg) {
 let mode = 'lobby', M = null, frozen = false, hpMe = 100, daze = 0, koT = 0, circleLock = 0, myCircle = -1, mateReady = false, lastStartEmit = 0;
 const DAZE_DMG = 22;
 let trainKO = false;
+let banned = false; try { banned = localStorage.getItem('boxBanned') === '1'; } catch (e) {} // banned players can't join the online lobby
+const mods = {}; // owner tools, switched on in the secret mod menu
 const localG = makeGorilla({ gloves: true, plate: 'GORILLA', self: true }); // you: a gorilla with boxing gloves
 scene.add(localG.root);
 
@@ -714,6 +716,7 @@ const DS = { st: 'guard', t: 0, wait: 1.0, hand: 0, n: 0, power: false, didHit: 
 function guardUp(g) { const h = g.headC; return g.gc[0].distanceTo(h) < 0.34 && g.gc[1].distanceTo(h) < 0.34 && g.gc[0].y > h.y - 0.35 && g.gc[1].y > h.y - 0.35; } // both gloves up at the face = blocking head punches
 function guardBody(g) { return g.gc[0].distanceTo(g.bodyC) < 0.42 && g.gc[1].distanceTo(g.bodyC) < 0.42; } // both gloves in front of the belly = blocking body punches
 function hurtMe(dmg) { // the dummy hits you
+  if (mods.block) return; // infinite block mod
   hpMe = Math.max(0, hpMe - dmg); playHit(clamp(dmg / 30, 0.15, 1));
   try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, dmg / 25), 120); } } catch (e) {}
   if (dmg >= DAZE_DMG && daze <= 0 && hpMe > 0) daze = 3.5;
@@ -791,8 +794,8 @@ let room = null, myPeer = '', peerList = [], lastNet = 0;
 const remotes = {};
 function ensureRemote(id) {
   if (remotes[id]) return remotes[id];
-  const r = { g: makeGorilla({ gloves: true, plate: 'GORILLA' }), hp: V(0, 3, 0), hq: new T.Quaternion(), l: { p: V(), q: new T.Quaternion() }, r: { p: V(), q: new T.Quaternion() }, tgt: null, fall: 0, hpv: 100, dz: false, ko: false, bar: makeSign(0.5, 0.12, 256, 64), first: true };
-  r.g.root.visible = false; r.bar.mesh.visible = false; scene.add(r.g.root); scene.add(r.bar.mesh); remotes[id] = r; return r;
+  const r = { g: makeGorilla({ gloves: true, plate: 'GORILLA' }), hp: V(0, 3, 0), hq: new T.Quaternion(), l: { p: V(), q: new T.Quaternion() }, r: { p: V(), q: new T.Quaternion() }, tgt: null, fall: 0, hpv: 100, dz: false, ko: false, bar: makeSign(0.5, 0.12, 256, 64), first: true, hammer: makeHammer(), hm: false, iv: false, banned: false };
+  r.g.root.visible = false; r.bar.mesh.visible = false; scene.add(r.g.root); scene.add(r.bar.mesh); scene.add(r.hammer); remotes[id] = r; return r;
 }
 function syncRemotes() {
   const seen = {};
@@ -801,9 +804,9 @@ function syncRemotes() {
     const pr = p.presence || {}, r = ensureRemote(p.peer);
     if (Array.isArray(pr.p) && pr.p.length >= 21) r.tgt = pr.p;
     if (Array.isArray(pr.gl) && pr.gl.length === 3) r.g.setGlove(pr.gl.map(v => clamp(v | 0, 0, 9)));
-    r.hpv = pr.hp == null ? 100 : pr.hp; r.dz = !!pr.dz; r.ko = !!pr.ko;
+    r.hpv = pr.hp == null ? 100 : pr.hp; r.dz = !!pr.dz; r.ko = !!pr.ko; r.hm = !!pr.hm; r.iv = !!pr.iv;
   }
-  for (const id in remotes) if (!seen[id]) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); delete remotes[id]; }
+  for (const id in remotes) if (!seen[id]) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); delete remotes[id]; }
 }
 const qn = (a, i) => new T.Quaternion(a[i], a[i + 1], a[i + 2], a[i + 3]);
 function remoteUpdate(dt) {
@@ -812,20 +815,35 @@ function remoteUpdate(dt) {
     const r = remotes[id]; if (!r.tgt) continue; const a = r.tgt, k = r.first ? 1 : Math.min(1, dt * 14); r.first = false;
     r.hp.lerp(V(a[0], a[1], a[2]), k); r.hq.slerp(qn(a, 3), k); r.l.p.lerp(V(a[7], a[8], a[9]), k); r.l.q.slerp(qn(a, 10), k); r.r.p.lerp(V(a[14], a[15], a[16]), k); r.r.q.slerp(qn(a, 17), k);
     r.fall += ((r.ko ? 1 : 0) - r.fall) * Math.min(1, dt * 3);
-    r.g.root.visible = r.bar.mesh.visible = true;
+    r.g.root.visible = r.bar.mesh.visible = !r.iv && !r.banned; // invisible players and banned players are not drawn
     r.g.pose(r.hp, r.hq, r.l, r.r, { fall: r.fall, floor: FLOOR, stun: r.dz });
+    r.hammer.visible = r.hm && !r.iv && !r.banned; if (r.hammer.visible) { r.hammer.position.copy(r.r.p); r.hammer.quaternion.copy(r.r.q); }
     r.bar.mesh.position.copy(r.hp).add(V(0, 0.4, 0)); r.bar.mesh.lookAt(hw); drawBar(r.bar, r.hpv, 'GORILLA');
     if (M && id === M.opp) curTarget = { hp: r.hp, hq: r.hq, l: r.l, r: r.r, fall: r.fall, yaw: r.g.yaw };
   }
 }
-// ---- Lobby sign shows how many players are online (only when the game has its own online lobby) ----
-let onlineKey = '';
+// ---- Coins: you get coins for every match you win (saved on your headset) ----
+const WIN_COINS = 100;
+let coins = 0; try { coins = Math.max(0, parseInt(localStorage.getItem('boxCoins'), 10) || 0); } catch (e) {}
+let onlineTxt = '', onlineCol = '#4ade80', onlineKey = '';
+function drawLobbySign() { // the sign at the start of the lobby: how to play, players online and your coins
+  const lines = [{ t: 'VR BOXING', size: 52, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 28 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 28 }];
+  if (onlineTxt) lines.push({ t: onlineTxt, size: 30, color: onlineCol });
+  lines.push({ t: 'COINS: ' + coins, size: 44, color: '#fbbf24' });
+  drawSign(lobbySign, lines);
+}
+function addCoins(n) { coins += n; try { localStorage.setItem('boxCoins', String(coins)); } catch (e) {} drawLobbySign(); }
+function awardMatch() { // called once when a match is over
+  if (!M || M.paid) return; M.paid = true;
+  if (M.score[M.side] > M.score[1 - M.side]) { addCoins(WIN_COINS); popText('+' + WIN_COINS + ' COINS', headW().add(V(0, 0.25, 0)).addScaledVector(V(0, 0, -1).applyQuaternion(rig.quaternion.clone().multiply(headQ)), 0.8), '#fbbf24'); }
+}
 function updateOnline() {
   if (!room || !room.status) return;
   const st = room.status(), k = st.connected + '|' + st.players; if (k === onlineKey) return; onlineKey = k;
-  drawSign(lobbySign, [{ t: 'VR BOXING', size: 56, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 30 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 30 },
-    { t: st.connected ? 'ONLINE: ' + st.players + ' PLAYER' + (st.players === 1 ? '' : 'S') + ' IN THE LOBBY' : 'CONNECTING TO THE LOBBY...', size: 34, color: st.connected ? '#4ade80' : '#fbbf24' }]);
+  onlineTxt = st.connected ? 'ONLINE: ' + st.players + ' PLAYER' + (st.players === 1 ? '' : 'S') + ' IN THE LOBBY' : 'CONNECTING TO THE LOBBY...'; onlineCol = st.connected ? '#4ade80' : '#fbbf24';
+  drawLobbySign();
 }
+drawLobbySign();
 setInterval(() => { if (room && room.status) { const st = room.status(); msg.textContent = 'Right stick: snap turn.   ' + (st.connected ? 'Online: ' + st.players + ' in the lobby' : 'Connecting to the lobby...'); } }, 1000);
 // ---- Network: share where we are, find an opponent, send punches ----
 const arr3 = x => Math.round(x * 1000) / 1000;
@@ -833,14 +851,18 @@ function netTick(now) {
   if (!room || now - lastNet < 90) return; lastNet = now;
   const q = rig.quaternion, hq = q.clone().multiply(headQ), L = hands.left, R = hands.right, lq = q.clone().multiply(L.grip.quaternion), rq = q.clone().multiply(R.grip.quaternion), hw = headW();
   const arr = [hw.x, hw.y, hw.z, hq.x, hq.y, hq.z, hq.w, L.last.x, L.last.y, L.last.z, lq.x, lq.y, lq.z, lq.w, R.last.x, R.last.y, R.last.z, rq.x, rq.y, rq.z, rq.w].map(arr3);
-  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1 });
+  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1, hm: mods.hammer ? 1 : 0, iv: mods.invis ? 1 : 0, ad: modUnlocked ? 1 : 0 });
 }
 (async () => {
+  if (banned) return;
   try { room = makeMqttRoom(mqtt); } catch (e) {} // standalone: players meet through free public MQTT servers, no sign-in
   if (!room) return;
   room.onPeers(ch => { peerList = ch.peers; const me = peerList.find(p => p.isMe && p.sameTab); if (me) myPeer = me.peer; syncRemotes(); });
   room.on('start', msg => { const d = msg.data; if (d && !M && (d.blue === myPeer || d.red === myPeer)) startMatch(d); });
   room.on('hit', msg => { const d = msg.data; if (d && M && d.id === M.id && d.to === myPeer && M.phase === 'fight') takeHit(+d.d || 0, !!d.h); });
+  const isAdmin = pid => { const p = peerList.find(x => x.peer === pid); return !!(p && p.presence && p.presence.ad === 1); };
+  room.on('ban', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) doBan(); });
+  room.on('coin', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) { addCoins(100); popText('+100 COINS', headW().add(V(0, 0.25, 0)).addScaledVector(V(0, 0, -1).applyQuaternion(rig.quaternion.clone().multiply(headQ)), 0.8), '#fbbf24'); } });
   room.on('rend', msg => { const d = msg.data; if (d && M && d.id === M.id && d.round === M.round && M.phase === 'fight') endRound(d.w, d.how); });
 })();
 const arenaBusy = [false, false, false];
@@ -879,6 +901,7 @@ function endRound(w, how) {
 }
 function takeHit(dmg, head) {
   if (koT > 0 || !M || M.phase !== 'fight') return;
+  if (mods.block) { popText('BLOCK', headW().add(V(0, 0.2, 0)), '#93c5fd'); return; } // infinite block mod
   hpMe = Math.max(0, hpMe - dmg); playHit(dmg / 60);
   try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, dmg / 40), 120); } } catch (e) {}
   if (dmg >= DAZE_DMG && daze <= 0 && hpMe > 0) daze = 3.5;
@@ -895,10 +918,12 @@ function matchUpdate(now) {
       M.sentTO = true; const r = remotes[M.opp]; room.emit('rend', { id: M.id, round: M.round, w: hpMe >= (r ? r.hpv : 0) ? 0 : 1, how: 'TIME!' });
     }
   }
-  else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5) { M.phase = 'end'; M.t = now; } else { M.round++; beginRound(); } } }
+  else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5) { M.phase = 'end'; M.t = now; awardMatch(); } else { M.round++; beginRound(); } } }
   else if (M.phase === 'end') { if (e > 6) toLobby(); }
 }
 function hudText() {
+  if (banned) return ['YOU WERE BANNED', 'YOU CAN NOT JOIN THE LOBBY', '#f87171'];
+  if (performance.now() < unlockMsgUntil) return ['MOD MENU UNLOCKED', 'PRESS Y TO OPEN OR CLOSE IT', '#a855f7'];
   if (koT > 0 && mode === 'train') return ['KNOCKED OUT', 'GET BACK UP', '#f87171'];
   if (M) {
     const e = (performance.now() - M.t) / 1000, sc = M.score[M.side] + '-' + M.score[1 - M.side];
@@ -906,7 +931,7 @@ function hudText() {
     if (M.phase === 'count') return [String(Math.max(1, 3 - Math.floor(e))), 'ROUND ' + M.round + '   ' + sc, '#fde047'];
     if (M.phase === 'fight') return e < 1 ? ['FIGHT!', 'ROUND ' + M.round, '#4ade80'] : null;
     if (M.phase === 'between') return [M.how, (M.lastW === M.side ? 'YOU WON THE ROUND   ' : 'YOU LOST THE ROUND   ') + sc, M.lastW === M.side ? '#4ade80' : '#f87171'];
-    if (M.phase === 'end') { const win = M.score[M.side] > M.score[1 - M.side]; return [win ? 'YOU WIN!' : 'YOU LOSE', 'FINAL ' + sc, win ? '#4ade80' : '#f87171']; }
+    if (M.phase === 'end') { const win = M.score[M.side] > M.score[1 - M.side]; return [win ? 'YOU WIN!' : 'YOU LOSE', 'FINAL ' + sc + (win ? '   +' + WIN_COINS + ' COINS' : ''), win ? '#4ade80' : '#f87171']; }
   }
   if (myCircle >= 0 && mode === 'lobby') return mateReady ? ['OPPONENT FOUND', 'GET READY', '#4ade80'] : ['ONE MORE PLAYER', 'REQUIRED', '#fde047'];
   return null;
@@ -932,6 +957,7 @@ function checkHits(dt) {
       if (gv[s].dot(dir) < 0.45 * sp) continue;
       const blocked = hitH ? guardUp(t.g) : guardBody(t.g); // gloves up at the face block head punches, gloves at the belly block body punches
       let dmg = Math.min(24, Math.max(1, (sp - 2.2) * 3.2)) * (hitH ? 1.25 : 0.6); if (blocked) dmg *= 0.15;
+      if (mods.dmg) dmg = 9999; // infinite damage mod
       gcool[s] = 0.4; landHit(t, dmg, hitH, dir, gc, s, blocked); break;
     }
   }
@@ -1008,6 +1034,114 @@ function antiStuck() {
 }
 let antiT = 0, placedReal = false;
 
+// ---- Secret mod menu (owner tools): fall off a corner of the baseplate with glove colour R9 G8 B7 to unlock it, then Y opens / closes it ----
+let modUnlocked = false; try { modUnlocked = localStorage.getItem('boxMods') === '1'; } catch (e) {}
+let unlockMsgUntil = 0;
+function cornerUnlock(x, y, z, rgb) { // falling (below the baseplate) next to one of its 4 corners, glove colour 9-8-7
+  return y < -6 && rgb[0] === 9 && rgb[1] === 8 && rgb[2] === 7 && Math.abs(x) > 44 && (z < -54 || z > 34);
+}
+function checkCornerDrop() {
+  if (modUnlocked) return;
+  const h = headW();
+  if (cornerUnlock(h.x, h.y, h.z, GL.rgb)) { modUnlocked = true; try { localStorage.setItem('boxMods', '1'); } catch (e) {} unlockMsgUntil = performance.now() + 6000; toLobby(); }
+}
+function makeHammer() {
+  const g = new T.Group(), steel = new T.MeshLambertMaterial({ color: 0x9aa4b2 }), wood = new T.MeshLambertMaterial({ color: 0x7a4a24 }), red = new T.MeshLambertMaterial({ color: 0xc0262d });
+  const handle = new T.Mesh(new T.CylinderGeometry(0.02, 0.02, 0.5, 8), wood); handle.rotation.x = Math.PI / 2; handle.position.z = -0.25; g.add(handle);
+  const head = new T.Mesh(new T.BoxGeometry(0.22, 0.12, 0.12), steel); head.position.z = -0.5; g.add(head);
+  const band = new T.Mesh(new T.BoxGeometry(0.226, 0.126, 0.03), red); band.position.z = -0.5; g.add(band);
+  [steel, wood, red].forEach(patchFx); g.visible = false; return g;
+}
+function makeGun() {
+  const g = new T.Group(), gold = new T.MeshLambertMaterial({ color: 0xf5b301 }), dark = new T.MeshLambertMaterial({ color: 0x333333 });
+  const body = new T.Mesh(new T.BoxGeometry(0.05, 0.08, 0.2), gold); body.position.set(0, 0, -0.12); g.add(body);
+  const barrel = new T.Mesh(new T.CylinderGeometry(0.015, 0.015, 0.15, 8), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.02, -0.28); g.add(barrel);
+  [gold, dark].forEach(patchFx); g.visible = false; return g;
+}
+const hammerG = makeHammer(), gunG = makeGun(), gunLaser = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 6), new T.MeshBasicMaterial({ color: 0xfbbf24 }));
+gunLaser.visible = false; patchFx(gunLaser.material); scene.add(hammerG); scene.add(gunG); scene.add(gunLaser);
+
+const MODROWS = [['block', 'INFINITE BLOCK'], ['dmg', 'INFINITE DAMAGE'], ['coin', '100 COINS GUN'], ['hammer', 'BAN HAMMER'], ['invis', 'INVISIBLE']];
+const modPanel = makeSign(0.3, 0.3, 512, 512), MPPM = 512 / 0.3;
+modPanel.mesh.visible = false; modPanel.mesh.renderOrder = 10; scene.add(modPanel.mesh);
+function drawModPanel(hv) {
+  const c = modPanel.c; c.clearRect(0, 0, 512, 512);
+  rrect(c, 4, 4, 504, 504, 26); c.fillStyle = 'rgba(10,10,18,0.95)'; c.fill(); c.lineWidth = 5; c.strokeStyle = '#a855f7'; c.stroke();
+  const g = c.createLinearGradient(0, 0, 512, 0); g.addColorStop(0, '#7c3aed'); g.addColorStop(1, '#db2777');
+  rrect(c, 16, 16, 480, 70, 14); c.fillStyle = g; c.fill();
+  c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = 'bold 40px monospace'; c.fillText('MOD MENU', 36, 52);
+  MODROWS.forEach(([k, label], i) => {
+    const y = 110 + i * 72, on = !!mods[k], h = hv === k;
+    rrect(c, 24, y, 464, 62, 14); c.fillStyle = h ? '#7c3aed' : on ? '#173d2c' : '#1b1b2e'; c.fill(); c.lineWidth = 2; c.strokeStyle = h ? '#e9d5ff' : on ? '#22c55e' : '#3b3b5c'; c.stroke();
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 28px monospace'; c.fillText(label, 40, y + 32);
+    c.textAlign = 'right'; c.font = 'bold 26px monospace'; c.fillStyle = on ? '#4ade80' : '#f87171'; c.fillText(on ? 'ON' : 'OFF', 470, y + 32);
+  });
+  c.textAlign = 'center'; c.fillStyle = '#6b6b8a'; c.font = '20px monospace'; c.fillText('touch with your right glove  |  Y = close', 256, 488);
+  modPanel.tex.needsUpdate = true;
+}
+drawModPanel(null);
+function setMod(k) { // the coin gun and the ban hammer both go in your right hand, so only one at a time
+  mods[k] = !mods[k];
+  if (k === 'coin' && mods.coin) mods.hammer = false;
+  if (k === 'hammer' && mods.hammer) mods.coin = false;
+  drawModPanel(k);
+}
+let yPrev2 = false, modHover = null, modPressed = false;
+function modPanelUpdate() { // press Y (left controller) to open / close; touch a row with your right glove
+  const L = hands.left, b = L.gp && L.gp.buttons[5], y = !!(b && b.pressed);
+  if (y && !yPrev2 && modUnlocked) { modPanel.mesh.visible = !modPanel.mesh.visible; modPressed = true; }
+  yPrev2 = y;
+  if (!modPanel.mesh.visible) return;
+  const hp = headW(), base = curHand(L);
+  modPanel.mesh.position.copy(base).add(V(0, 0.2, 0)).addScaledVector(hp.clone().sub(base).normalize(), 0.06); // floats above your left hand
+  modPanel.mesh.lookAt(hp); modPanel.mesh.updateMatrixWorld(true);
+  const lp = modPanel.mesh.worldToLocal(localG.gc[1].clone()), cx = 256 + lp.x * MPPM, cy = 256 - lp.y * MPPM; let hover = null;
+  if (lp.z > -0.1 && lp.z < 0.12) MODROWS.forEach(([k], i) => { const y0 = 110 + i * 72; if (cx > 24 && cx < 488 && cy > y0 && cy < y0 + 62) hover = k; });
+  if (hover !== modHover) { modHover = hover; drawModPanel(hover); }
+  const touching = !!hover && lp.z < 0.1;
+  if (touching && !modPressed) { modPressed = true; setMod(hover); } else if (!touching) modPressed = false;
+}
+// ---- the tools: ban hammer and coins gun in your right hand ----
+const hamV = V(), hamLast = V(); let hamCool = 0, gunCool = 0, gunPrev = false;
+const rayT = (o, d, c, r) => { const oc = c.clone().sub(o), t = oc.dot(d); return (t < 0 || t > 8 || oc.lengthSq() - t * t > r * r) ? 99 : t; };
+function banPlayer(id, r) {
+  r.banned = true; r.g.root.visible = r.bar.mesh.visible = r.hammer.visible = false;
+  popText('BANNED', r.g.headC.clone().add(V(0, 0.3, 0)), '#f87171'); playHit(1);
+  if (room) room.emit('ban', { to: id });
+}
+function doBan() { // you got banned: you leave the online lobby and can't come back on this device
+  if (banned) return; banned = true; try { localStorage.setItem('boxBanned', '1'); } catch (e) {}
+  const r = room; room = null; peerList = []; if (r && r.leave) { try { r.leave(false); } catch (e) {} }
+  for (const id in remotes) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); delete remotes[id]; }
+  M = null; toLobby();
+}
+function toolsUpdate(dt, now) {
+  const R = hands.right, q = rig.quaternion.clone().multiply(R.grip.quaternion), fwd = V(0, 0, -1).applyQuaternion(q);
+  hammerG.visible = !!mods.hammer; gunG.visible = !!mods.coin; gunLaser.visible = false;
+  for (const t of [hammerG, gunG]) { t.position.copy(R.last); t.quaternion.copy(q); }
+  const hc = R.last.clone().addScaledVector(fwd, 0.5); // the hammer head
+  hamV.lerp(hc.clone().sub(hamLast).divideScalar(dt), 0.5); hamLast.copy(hc); hamCool -= dt; gunCool -= dt;
+  if (mods.hammer && hamCool <= 0 && hamV.length() > 2.0) { // swing the hammer into someone: banned
+    for (const id in remotes) {
+      const r = remotes[id]; if (!r.tgt || r.banned || r.iv) continue;
+      if (hc.distanceTo(r.g.headC) < 0.32 || hc.distanceTo(r.g.bodyC) < 0.42) { hamCool = 1.0; banPlayer(id, r); break; }
+    }
+    if (hamCool <= 0 && mode === 'train' && DUM.ko <= 0 && (hc.distanceTo(DUM.g.headC) < 0.32 || hc.distanceTo(DUM.g.bodyC) < 0.42)) { hamCool = 1.0; DUM.ko = 5; popText('BANNED', hc.clone().add(V(0, 0.2, 0)), '#f87171'); playHit(1); }
+  }
+  const trig = !!(R.gp && R.gp.buttons[0] && R.gp.buttons[0].value > 0.8);
+  if (mods.coin) { // coins gun: shoot a player to give them 100 coins; shoot anything else to give yourself 100
+    const o = R.last.clone().addScaledVector(fwd, 0.35); let best = 99, hit = null;
+    for (const id in remotes) { const r = remotes[id]; if (!r.tgt || r.banned || r.iv) continue; const t = Math.min(rayT(o, fwd, r.g.headC, 0.22), rayT(o, fwd, r.g.bodyC, 0.3)); if (t < best) { best = t; hit = { id, r }; } }
+    seg(gunLaser, o, o.clone().addScaledVector(fwd, hit ? best : 5), 0.004); gunLaser.visible = true;
+    if (trig && !gunPrev && gunCool <= 0) {
+      gunCool = 0.4; playHit(0.3);
+      if (hit) { if (room) room.emit('coin', { to: hit.id, n: 100 }); popText('+100 COINS', hit.r.g.headC.clone().add(V(0, 0.3, 0)), '#fbbf24'); }
+      else { addCoins(100); popText('+100 COINS', o.clone().addScaledVector(fwd, 0.6), '#fbbf24'); }
+    }
+  }
+  gunPrev = trig;
+}
+
 // ---- Circles: green = training ring, blue / red = wait for a fight ----
 function circleUpdate(now) {
   const h = headW(); let inQ = -1;
@@ -1019,7 +1153,7 @@ function circleUpdate(now) {
     else if (c.kind === 'train' && mode === 'lobby' && now > circleLock) enterTrain();
     else if (c.kind === 'exit' && mode === 'train' && now > circleLock) toLobby();
   }
-  myCircle = inQ;
+  myCircle = banned ? -1 : inQ;
 }
 let cullT = 0;
 function cullWorld() {
@@ -1042,11 +1176,12 @@ function gameFrame(dt, now) {
     update(dt); physics(dt);
   }
   if ((antiT++ % 6) === 0) antiStuck();
+  checkCornerDrop();
   if (rig.position.y < -40) toLobby();
   if (daze > 0) daze = Math.max(0, daze - dt);
   if (koT > 0) { koT -= dt; rig.position.y += ((FLOOR + 0.15) - headW().y) * Math.min(1, dt * 4); } // you fall to the ground
   else if (trainKO) { trainKO = false; hpMe = 100; daze = 0; DUM.hp = 100; DUM.ko = 0; enterTrain(); } // knocked out by the dummy: back on your feet
-  circleUpdate(now); studioUpdate();
+  circleUpdate(now); studioUpdate(); modPanelUpdate(); toolsUpdate(dt, now);
   const q = rig.quaternion;
   localG.pose(headW(), q.clone().multiply(headQ), { p: L.last, q: q.clone().multiply(L.grip.quaternion) }, { p: R.last, q: q.clone().multiply(R.grip.quaternion) }, {});
   dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now);
