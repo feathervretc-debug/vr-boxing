@@ -135,7 +135,44 @@ function cosParts(id) {
   } catch (e) { res = null; }
   cosCache[id] = res; return res;
 }
-function makeCosmetic(id) { const p = cosParts(id); if (!p) return null; const m = new T.Mesh(p.geo, p.mat); m.frustumCulled = false; return m; }
+const cmCache = {};
+const cm = (c, o) => { const k = c + (o ? JSON.stringify(o) : ''); if (!cmCache[k]) { cmCache[k] = new T.MeshLambertMaterial(Object.assign({ color: c, side: T.DoubleSide }, o || {})); patchFx(cmCache[k]); } return cmCache[k]; };
+const bm = c => { const k = 'b' + c; if (!cmCache[k]) { cmCache[k] = new T.MeshBasicMaterial({ color: c, side: T.DoubleSide }); patchFx(cmCache[k]); } return cmCache[k]; };
+const G_BOX = new T.BoxGeometry(1, 1, 1), G_SPH = new T.SphereGeometry(1, 12, 8), G_CYL = new T.CylinderGeometry(1, 1, 1, 16), G_OPEN = new T.CylinderGeometry(1, 1, 1, 16, 1, true), G_CONE = new T.ConeGeometry(1, 1, 6);
+const torusG = {}, tor = (r, t) => torusG[r + '_' + t] || (torusG[r + '_' + t] = new T.TorusGeometry(r, t, 8, 20));
+const cpt = (geo, mat, x, y, z, sx, sy, sz, parent) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); parent.add(m); return m; };
+const GOLDM = () => cm(0xfacc15, { emissive: 0x4a3a00 });
+const ring = (r, t, y, mat, g) => { const m = new T.Mesh(tor(r, t), mat); m.rotation.x = Math.PI / 2; m.position.y = y; g.add(m); return m; };
+// head items live in head space (origin = the eyes, front = -z), face items too; back items in body space; arm items start at the wrist and run up the forearm (+y)
+const COS_BUILD = {
+  4: () => { const g = new T.Group(); cpt(G_OPEN, GOLDM(), 0, 0.1, 0.1, 0.1, 0.05, 0.1, g); // gold crown
+    for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; cpt(G_CONE, GOLDM(), Math.cos(a) * 0.098, 0.16, 0.1 + Math.sin(a) * 0.098, 0.022, 0.075, 0.022, g); }
+    cpt(G_SPH, cm(0xef4444), 0, 0.1, -0.002, 0.016, 0.016, 0.016, g); cpt(G_SPH, cm(0x3b82f6), 0.07, 0.1, 0.03, 0.012, 0.012, 0.012, g); cpt(G_SPH, cm(0x3b82f6), -0.07, 0.1, 0.03, 0.012, 0.012, 0.012, g); return g; },
+  5: () => { const g = new T.Group(), bk = cm(0x111827); g.position.set(0, 0.1, 0.1); g.rotation.x = 0.1; // top hat
+    cpt(G_CYL, bk, 0, 0, 0, 0.15, 0.012, 0.15, g); cpt(G_CYL, bk, 0, 0.08, 0, 0.085, 0.16, 0.085, g); cpt(G_CYL, cm(0xdc2626), 0, 0.025, 0, 0.0875, 0.032, 0.0875, g); return g; },
+  10: () => { const g = new T.Group(), lens = cm(0x05070d), fr = cm(0x111111); // shades
+    for (const sx of [-1, 1]) { cpt(G_BOX, lens, sx * 0.046, 0.027, -0.068, 0.058, 0.036, 0.012, g); cpt(G_BOX, fr, sx * 0.083, 0.035, 0.02, 0.006, 0.008, 0.17, g); }
+    cpt(G_BOX, fr, 0, 0.036, -0.068, 0.03, 0.008, 0.01, g); return g; },
+  11: () => { const g = new T.Group(); cpt(G_SPH, cm(0xef4444), 0, -0.02, -0.1, 0.027, 0.027, 0.027, g); return g; }, // clown nose
+  12: () => { const g = new T.Group(), m = cm(0x2b1b12); // mustache
+    for (const sx of [-1, 1]) { const a = cpt(G_SPH, m, sx * 0.026, -0.05, -0.097, 0.034, 0.011, 0.014, g); a.rotation.z = -sx * 0.3; cpt(G_SPH, m, sx * 0.058, -0.04, -0.09, 0.011, 0.011, 0.011, g); } return g; },
+  20: () => { const g = new T.Group(), geo = new T.BufferGeometry(); // hero cape
+    geo.setAttribute('position', new T.Float32BufferAttribute([-0.24, -0.26, 0.3, 0.24, -0.26, 0.3, -0.29, -0.62, 0.41, 0.29, -0.62, 0.41, -0.34, -1.0, 0.48, 0.34, -1.0, 0.48], 3));
+    geo.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5]); geo.computeVertexNormals(); g.add(new T.Mesh(geo, cm(0xdc2626))); cpt(G_BOX, GOLDM(), 0, -0.262, 0.3, 0.5, 0.035, 0.05, g); return g; },
+  21: () => { const g = new T.Group(); cpt(G_BOX, cm(0x2563eb), 0, -0.45, 0.42, 0.27, 0.34, 0.14, g); cpt(G_BOX, cm(0x3b82f6), 0, -0.55, 0.5, 0.2, 0.14, 0.05, g); // backpack
+    for (const sx of [-1, 1]) { cpt(G_BOX, cm(0x1e293b), sx * 0.11, -0.21, 0.14, 0.04, 0.03, 0.44, g); cpt(G_BOX, cm(0x1e293b), sx * 0.11, -0.36, -0.015, 0.04, 0.26, 0.02, g); } return g; },
+  22: () => { const g = new T.Group(), wm = cm(0xf8fafc), L = [0.5, 0.56, 0.52, 0.44, 0.34]; // angel wings
+    for (const sx of [-1, 1]) { const w = new T.Group(); w.position.set(sx * 0.1, -0.3, 0.34); w.rotation.y = -sx * 0.5; g.add(w);
+      L.forEach((l, k) => { const q = new T.Group(); q.rotation.z = -sx * (0.15 + k * 0.32); w.add(q); cpt(G_BOX, wm, 0, l / 2, 0, 0.075, l, 0.014, q); }); } return g; },
+  30: () => { const g = new T.Group(); ring(0.068, 0.013, 0.21, GOLDM(), g); ring(0.068, 0.013, 0.25, GOLDM(), g); return g; }, // gold cuffs
+  31: () => { const g = new T.Group(); ring(0.068, 0.016, 0.23, cm(0x1f2937), g); // spike bands
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, d = V(Math.cos(a), 0, Math.sin(a)), m = cpt(G_CONE, cm(0xcbd5e1), d.x * 0.088, 0.23, d.z * 0.088, 0.013, 0.04, 0.013, g); m.quaternion.setFromUnitVectors(Y, d); } return g; },
+  32: () => { const g = new T.Group(); [[0.17, 0x22d3ee], [0.23, 0xf472b6], [0.29, 0xa3e635]].forEach(([y, c]) => ring(0.066, 0.011, y, bm(c), g)); return g; } // neon bands
+};
+function makeCosmetic(id, side) {
+  if (id === 1 || id === 2) { const p = cosParts(id); if (!p) return null; const m = new T.Mesh(p.geo, p.mat); m.frustumCulled = false; return m; }
+  const b = COS_BUILD[id]; return b ? b(side) : null;
+}
 const BADGE_MAT = (() => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d');
   rrect(c, 4, 4, 248, 248, 28); c.fillStyle = '#000'; c.fill(); c.lineWidth = 5; c.strokeStyle = '#e2e8f0'; c.stroke();
@@ -201,9 +238,16 @@ function makeGorilla(o) {
     const pl = new T.Mesh(new T.PlaneGeometry(0.3, 0.075), new T.MeshBasicMaterial({ map: tex, transparent: true }));
     pl.position.set(0, -0.44, -0.05); pl.rotation.y = Math.PI; root.add(pl);
   }
-  g.curHead = 0; g.headItem = null; // cosmetics: a head item (hat / headgear) and the Early Access badge on the chest
-  g.setHead = id => { id = id | 0; if (g.curHead === id) return; g.curHead = id; if (g.headItem) { g.head.remove(g.headItem); g.headItem = null; } const it = (o.self || lo || !id) ? null : makeCosmetic(id); if (it) { g.head.add(it); g.headItem = it; } }; // you never see your own head gear (it would sit around your camera)
-  g.badge = new T.Mesh(BADGE_GEO, BADGE_MAT); g.badge.position.set(-0.155, -0.505, -0.053); g.badge.rotation.y = Math.PI; g.badge.renderOrder = 2; g.badge.visible = !lo; root.add(g.badge);
+  g.cos = { head: 0, face: 0, back: 0, arms: 0 }; g.cosItem = {}; g.armG = [new T.Group(), new T.Group()]; root.add(g.armG[0], g.armG[1]);
+  g.setCos = (slot, id) => { // cosmetics: slot = head / face / back / arms
+    id = id | 0; if (g.cos[slot] === id) return; g.cos[slot] = id;
+    if (slot === 'arms') { g.armG.forEach((ag, s) => { while (ag.children.length) ag.remove(ag.children[0]); if (id) { const it = makeCosmetic(id, s); if (it) ag.add(it); } }); return; }
+    const old = g.cosItem[slot]; if (old) { old.parent.remove(old); g.cosItem[slot] = null; }
+    const host = slot === 'head' ? g.head : slot === 'face' ? g.face : root;
+    const it = (o.self || !id) ? null : makeCosmetic(id); // you never see your own head, face or back items (they would sit around your camera)
+    if (it) { host.add(it); g.cosItem[slot] = it; }
+  };
+  g.badge = new T.Mesh(BADGE_GEO, BADGE_MAT); g.badge.position.set(-0.155, -0.505, -0.053); g.badge.rotation.y = Math.PI; g.badge.renderOrder = 2; g.badge.visible = false; root.add(g.badge);
   g.setBadge = v => { g.badge.visible = !!v && !lo; };
   g.stars = new T.Group(); g.stars.visible = false; g.head.add(g.stars); // dazed: stars circle the head
   for (let i = 0; i < 3; i++) { const st = new T.Mesh(SPH_LO, STAR_MAT); st.scale.setScalar(0.04); g.stars.add(st); }
@@ -229,6 +273,7 @@ function makeGorilla(o) {
       if (pole.lengthSq() < 1e-6) pole.set(0, 0, 1);
       const E = S.clone().addScaledVector(dir, D / 2).addScaledVector(pole.normalize(), hh);
       seg(A.up, S, E, 0.062); seg(A.lo, E, hLoc, 0.055);
+      const ag = g.armG[s]; if (ag.children.length) { ag.position.copy(hLoc); ag.quaternion.setFromUnitVectors(Y, E.clone().sub(hLoc).normalize()); } // arm items sit on the forearm, counted from the wrist
       if (A.sh) { A.sh.position.copy(S); A.el.position.copy(E); }
       const lq = inv.clone().multiply(H.q).slerp(LIMPQ, fe), hd = V(0, 0, -1).applyQuaternion(lq), tv = V(0, 1, 0).applyQuaternion(lq);
       const ud = V().crossVectors(tv, hd).multiplyScalar(side); // palm direction
@@ -314,7 +359,20 @@ const BOX_H = 4.5, BOX_TOP = 14, boxTris = [];
     quad([x0, BOX_TOP, z0], [x1, BOX_TOP, z0], [x1, BOX_TOP, z1], [x0, BOX_TOP, z1]); // lid
   }
 })();
-const triList = new Float32Array(18 + RINGS.length * (ringTris.length + boxTris.length));
+// knock out arena (arena 4): a big raised platform with no ropes, and a big invisible box around it
+const KOA = { x: 0, z: 36, half: 8, top: 3 }, KO_BOX = 11, KO_BOX_TOP = 17, koTris = [];
+(function () {
+  const gq = (o, u, v, nu, nv) => { for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const pt = (a, b) => [o[0] + u[0] * a / nu + v[0] * b / nv, o[1] + u[1] * a / nu + v[1] * b / nv, o[2] + u[2] * a / nu + v[2] * b / nv]; const A = pt(i, j), B = pt(i + 1, j), C = pt(i + 1, j + 1), D = pt(i, j + 1); koTris.push(...A, ...B, ...C, ...A, ...C, ...D); } };
+  const h = KOA.half, cx = KOA.x, cz = KOA.z, t = KOA.top, n = Math.ceil(h);
+  gq([cx - h, t, cz - h], [2 * h, 0, 0], [0, 0, 2 * h], n, n); // the platform top
+  gq([cx - h, 0, cz - h], [2 * h, 0, 0], [0, t, 0], n, 2); gq([cx - h, 0, cz + h], [2 * h, 0, 0], [0, t, 0], n, 2); // its sides
+  gq([cx - h, 0, cz - h], [0, 0, 2 * h], [0, t, 0], n, 2); gq([cx + h, 0, cz - h], [0, 0, 2 * h], [0, t, 0], n, 2);
+  const b = KO_BOX, bt = KO_BOX_TOP, m = Math.ceil(2 * b / 1.5), hh = Math.ceil(bt / 1.5);
+  gq([cx - b, 0, cz - b], [2 * b, 0, 0], [0, bt, 0], m, hh); gq([cx - b, 0, cz + b], [2 * b, 0, 0], [0, bt, 0], m, hh); // the invisible box
+  gq([cx - b, 0, cz - b], [0, 0, 2 * b], [0, bt, 0], m, hh); gq([cx + b, 0, cz - b], [0, 0, 2 * b], [0, bt, 0], m, hh);
+  gq([cx - b, bt, cz - b], [2 * b, 0, 0], [0, 0, 2 * b], m, m);
+})();
+const triList = new Float32Array(18 + RINGS.length * (ringTris.length + boxTris.length) + koTris.length);
 triList.set([-60, 0, -70, 60, 0, -70, 60, 0, 50, -60, 0, -70, 60, 0, 50, -60, 0, 50], 0);
 RINGS.forEach((r, i) => {
   const off = 18 + i * (ringTris.length + boxTris.length);
@@ -322,6 +380,7 @@ RINGS.forEach((r, i) => {
   const o2 = off + ringTris.length;
   for (let j = 0; j < boxTris.length; j += 3) { triList[o2 + j] = boxTris[j] + r.x; triList[o2 + j + 1] = boxTris[j + 1]; triList[o2 + j + 2] = boxTris[j + 2] + r.z; }
 });
+triList.set(koTris, 18 + RINGS.length * (ringTris.length + boxTris.length));
 
 // ---- Seats with spectators (gorillas that look like the player, no gloves) ----
 const npcProto = makeGorilla({ low: true, legs: true });
@@ -352,13 +411,29 @@ function addCircle(x, y, z, color, kind, id) {
 }
 addCircle(RINGS[0].x, 0.02, RINGS[0].z + 6.4, 0x22c55e, 'train', -1);            // green: train on the dummy
 addCircle(RINGS[0].x + 2.6, FLOOR + 0.02, RINGS[0].z + 2.6, 0xf59e0b, 'exit', -1); // orange: leave the training ring
-const arenaSign = [], arenaKey = ['', '', ''];
+const arenaSign = [], arenaKey = ['', '', '', ''], arenaName = a => a === 3 ? 'KNOCK OUT ARENA' : 'ARENA ' + (a + 1);
 for (let a = 0; a < 3; a++) {
   const r = RINGS[a + 1];
   addCircle(r.x - 2.2, 0.02, r.z + 6.4, 0x3b82f6, 'q', a * 2);     // blue circle
   addCircle(r.x + 2.2, 0.02, r.z + 6.4, 0xef4444, 'q', a * 2 + 1); // red circle
   arenaSign[a] = makeSign(3.4, 0.85, 768, 192); arenaSign[a].mesh.position.set(r.x, 2.7, r.z + 7.4); scene.add(arenaSign[a].mesh);
   drawSign(arenaSign[a], [{ t: 'ARENA ' + (a + 1), size: 50, color: '#93c5fd' }, { t: 'STEP IN A CIRCLE TO FIGHT', size: 44 }]);
+}
+// arena 4 = KNOCK OUT: knock the other player off the platform. Circles and sign are on the lobby side (the north side).
+addCircle(KOA.x + 2.2, 0.02, KOA.z - 12.4, 0x3b82f6, 'q', 6);
+addCircle(KOA.x - 2.2, 0.02, KOA.z - 12.4, 0xef4444, 'q', 7);
+arenaSign[3] = makeSign(3.4, 0.85, 768, 192); arenaSign[3].mesh.position.set(KOA.x, 2.7, KOA.z - 11.4); arenaSign[3].mesh.rotation.y = Math.PI; scene.add(arenaSign[3].mesh);
+drawSign(arenaSign[3], [{ t: arenaName(3), size: 46, color: '#fdba74' }, { t: 'STEP IN A CIRCLE TO FIGHT', size: 44 }]);
+{
+  const h = KOA.half, t = KOA.top;
+  const slab = new T.Mesh(new T.BoxGeometry(2 * h, t, 2 * h), new T.MeshLambertMaterial({ color: 0x1e293b })); slab.position.set(KOA.x, t / 2, KOA.z); scene.add(slab);
+  const band = new T.Mesh(new T.BoxGeometry(2 * h + 0.06, 0.25, 2 * h + 0.06), new T.MeshBasicMaterial({ color: 0xfacc15 })); band.position.set(KOA.x, t - 0.125, KOA.z); scene.add(band);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const c = cv.getContext('2d');
+  c.fillStyle = '#7f1d1d'; c.fillRect(0, 0, 512, 512); c.fillStyle = '#991b1b'; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if ((i + j) % 2) c.fillRect(i * 64, j * 64, 64, 64);
+  c.fillStyle = '#facc15'; c.fillRect(0, 0, 512, 24); c.fillRect(0, 488, 512, 24); c.fillRect(0, 0, 24, 512); c.fillRect(488, 0, 24, 512);
+  c.strokeStyle = '#fff'; c.lineWidth = 8; c.beginPath(); c.arc(256, 256, 130, 0, 7); c.stroke();
+  c.fillStyle = '#fff'; c.font = 'bold 54px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('KNOCK OUT', 256, 256);
+  const top = new T.Mesh(new T.PlaneGeometry(2 * h, 2 * h), new T.MeshLambertMaterial({ map: new T.CanvasTexture(cv) })); top.rotation.x = -Math.PI / 2; top.position.set(KOA.x, t + 0.01, KOA.z); scene.add(top);
 }
 const lobbySign = makeSign(3.6, 1.6, 768, 360); lobbySign.mesh.position.set(0, 2.8, 6); scene.add(lobbySign.mesh);
 drawSign(lobbySign, [{ t: 'VR BOXING', size: 70, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 32 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 32 }]);
@@ -651,7 +726,7 @@ function makeMqttRoom(mqttLib, cfg) {
     const o = {}; if (!d || typeof d !== 'object') return o;
     if (Array.isArray(d.p)) o.p = d.p.slice(0, 21).map(num);
     if (Array.isArray(d.gl)) o.gl = d.gl.slice(0, 3).map(num);
-    for (const k of ['c', 'hp', 'dz', 'ko', 'ar', 'hm', 'iv', 'ad', 'hd', 'eb']) if (k in d) o[k] = num(d[k]);
+    for (const k of ['c', 'hp', 'dz', 'ko', 'ar', 'hm', 'iv', 'ad', 'hd', 'eb', 'fc', 'bk', 'am']) if (k in d) o[k] = num(d[k]);
     return o;
   }
   function onMsg(topic, payload) {
@@ -700,7 +775,7 @@ const mods = {}; // owner tools, switched on in the secret mod menu
 const localG = makeGorilla({ gloves: true, plate: 'GORILLA', self: true }); // you: a gorilla with boxing gloves
 scene.add(localG.root);
 const mirrorG = makeGorilla({ gloves: true, plate: 'GORILLA' }); mirrorG.root.visible = false; scene.add(mirrorG.root); // what the mirror shows: you, with face + head gear
-let poseArgs = null;
+let poseArgs = null, previewG = null; // previewG: the full-size you on the store's display pad
 
 // ---- Sound: the punch sound you uploaded ----
 let actx = null, hitBuf = null;
@@ -871,7 +946,7 @@ function syncRemotes() {
     const pr = p.presence || {}, r = ensureRemote(p.peer);
     if (Array.isArray(pr.p) && pr.p.length >= 21) r.tgt = pr.p;
     if (Array.isArray(pr.gl) && pr.gl.length === 3) r.g.setGlove(pr.gl.map(v => clamp(v | 0, 0, 9)));
-    r.g.setHead(pr.hd | 0); r.g.setBadge(pr.eb === 1);
+    r.g.setCos('head', pr.hd | 0); r.g.setCos('face', pr.fc | 0); r.g.setCos('back', pr.bk | 0); r.g.setCos('arms', pr.am | 0); r.g.setBadge(pr.eb === 1);
     r.hpv = pr.hp == null ? 100 : pr.hp; r.dz = !!pr.dz; r.ko = !!pr.ko; r.hm = !!pr.hm; r.iv = !!pr.iv;
   }
   for (const id in remotes) if (!seen[id]) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); delete remotes[id]; }
@@ -919,7 +994,7 @@ function netTick(now) {
   if (!room || now - lastNet < 90) return; lastNet = now;
   const q = rig.quaternion, hq = q.clone().multiply(headQ), L = hands.left, R = hands.right, lq = q.clone().multiply(L.grip.quaternion), rq = q.clone().multiply(R.grip.quaternion), hw = headW();
   const arr = [hw.x, hw.y, hw.z, hq.x, hq.y, hq.z, hq.w, L.last.x, L.last.y, L.last.z, lq.x, lq.y, lq.z, lq.w, R.last.x, R.last.y, R.last.z, rq.x, rq.y, rq.z, rq.w].map(arr3);
-  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1, hm: mods.hammer ? 1 : 0, iv: mods.invis ? 1 : 0, ad: modUnlocked ? 1 : 0, hd: cosHead, eb: cosBadge ? 1 : 0 });
+  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1, hm: mods.hammer ? 1 : 0, iv: mods.invis ? 1 : 0, ad: modUnlocked ? 1 : 0, hd: cosEq.head, fc: cosEq.face, bk: cosEq.back, am: cosEq.arms, eb: cosEq.badge ? 1 : 0 });
 }
 (async () => {
   if (banned) return;
@@ -927,26 +1002,26 @@ function netTick(now) {
   if (!room) return;
   room.onPeers(ch => { peerList = ch.peers; const me = peerList.find(p => p.isMe && p.sameTab); if (me) myPeer = me.peer; syncRemotes(); });
   room.on('start', msg => { const d = msg.data; if (d && !M && (d.blue === myPeer || d.red === myPeer)) startMatch(d); });
-  room.on('hit', msg => { const d = msg.data; if (d && M && d.id === M.id && d.to === myPeer && M.phase === 'fight') takeHit(+d.d || 0, !!d.h); });
+  room.on('hit', msg => { const d = msg.data; if (d && M && d.id === M.id && d.to === myPeer && M.phase === 'fight') takeHit(+d.d || 0, !!d.h, d); });
   const isAdmin = pid => { const p = peerList.find(x => x.peer === pid); return !!(p && p.presence && p.presence.ad === 1); };
   room.on('ban', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) doBan(); });
   room.on('coin', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) { addCoins(100); popText('+100 COINS', headW().add(V(0, 0.25, 0)).addScaledVector(V(0, 0, -1).applyQuaternion(rig.quaternion.clone().multiply(headQ)), 0.8), '#fbbf24'); } });
   room.on('rend', msg => { const d = msg.data; if (d && M && d.id === M.id && d.round === M.round && M.phase === 'fight') endRound(d.w, d.how); });
 })();
-const arenaBusy = [false, false, false];
+const arenaBusy = [false, false, false, false];
 function matchTick(now) { // who stands in which circle
-  const occ = [0, 1, 2].map(() => [null, null]); arenaBusy.fill(false);
+  const occ = [0, 1, 2, 3].map(() => [null, null]); arenaBusy.fill(false);
   for (const p of peerList) {
     const pr = p.presence || {};
     if (typeof pr.ar === 'number' && pr.ar >= 0) { arenaBusy[pr.ar] = true; continue; }
-    const c = pr.c; if (typeof c === 'number' && c >= 0 && c < 6) { const a = c >> 1, s = c & 1; if (!occ[a][s] || p.peer < occ[a][s].peer) occ[a][s] = p; }
+    const c = pr.c; if (typeof c === 'number' && c >= 0 && c < 8) { const a = c >> 1, s = c & 1; if (!occ[a][s] || p.peer < occ[a][s].peer) occ[a][s] = p; }
   }
   if (!room && myCircle >= 0) occ[myCircle >> 1][myCircle & 1] = { isMe: true, peer: 'me' };
   mateReady = myCircle >= 0 && !!occ[myCircle >> 1][1 - (myCircle & 1)];
-  for (let a = 0; a < 3; a++) {
+  for (let a = 0; a < 4; a++) {
     const n = (occ[a][0] ? 1 : 0) + (occ[a][1] ? 1 : 0); let t1, col;
     if (arenaBusy[a]) { t1 = 'FIGHT IN PROGRESS'; col = '#ef4444'; } else if (n === 2) { t1 = 'MATCH STARTING'; col = '#22c55e'; } else if (n === 1) { t1 = 'ONE MORE PLAYER REQUIRED'; col = '#fde047'; } else { t1 = 'STEP IN A CIRCLE TO FIGHT'; col = '#e2e8f0'; }
-    if (arenaKey[a] !== t1) { arenaKey[a] = t1; drawSign(arenaSign[a], [{ t: 'ARENA ' + (a + 1), size: 50, color: '#93c5fd' }, { t: t1, size: 44, color: col }]); }
+    if (arenaKey[a] !== t1) { arenaKey[a] = t1; drawSign(arenaSign[a], [{ t: arenaName(a), size: a === 3 ? 46 : 50, color: a === 3 ? '#fdba74' : '#93c5fd' }, { t: t1, size: 44, color: col }]); }
     if (room && !M && !arenaBusy[a] && occ[a][0] && occ[a][1] && occ[a][0].isMe && now - lastStartEmit > 2500) { // the blue player starts the match
       lastStartEmit = now; room.emit('start', { id: Math.random().toString(36).slice(2, 9), a, blue: occ[a][0].peer, red: occ[a][1].peer });
     }
@@ -956,19 +1031,34 @@ function matchTick(now) { // who stands in which circle
 // ---- A match: 5 rounds, 3-2-1-FIGHT, hits take health, hard hits daze, a knock out ends the round ----
 function startMatch(d) {
   const side = d.blue === myPeer ? 0 : 1;
-  M = { id: d.id, a: d.a, side, opp: side ? d.blue : d.red, round: 1, score: [0, 0], phase: 'count', t: performance.now(), t0: performance.now() };
+  M = { id: d.id, a: d.a, ko: d.a === 3, side, opp: side ? d.blue : d.red, round: 1, score: [0, 0], phase: 'count', t: performance.now(), t0: performance.now() };
   mode = 'match'; beginRound();
 }
+let kbHits = 0; // knock out mode: how many hits you took this round (every one sends you further)
 function beginRound() {
-  const r = RINGS[M.a + 1];
-  placeHead(r.x + (M.side ? 1.6 : -1.6), FLOOR + 0.52, r.z, M.side ? Math.PI / 2 : -Math.PI / 2);
-  hpMe = 100; daze = 0; koT = 0; frozen = true; M.sentTO = false; M.how = ''; M.phase = M.round === 5 ? 'intro' : 'count'; M.t = performance.now();
+  const k = M.ko, r = k ? KOA : RINGS[M.a + 1], sp = k ? 3.2 : 1.6;
+  placeHead(r.x + (M.side ? sp : -sp), (k ? KOA.top : FLOOR) + 0.52, r.z, M.side ? Math.PI / 2 : -Math.PI / 2);
+  hpMe = 100; kbHits = 0; daze = 0; koT = 0; frozen = true; M.sentTO = false; M.fell = false; M.how = ''; M.phase = (M.round === 5 && !k) ? 'intro' : 'count'; M.t = performance.now();
 }
 function endRound(w, how) {
-  M.score[w]++; M.lastW = w; M.how = how || 'KO!'; M.phase = 'between'; M.t = performance.now(); frozen = true;
+  M.score[w]++; M.lastW = w; M.how = how || 'KO!'; M.phase = 'between'; M.t = performance.now(); frozen = !M.ko; // in knock out mode the loser is left free so they can fall
 }
-function takeHit(dmg, head) {
+function koHit(dmg, d) { // knock out mode: no health. Every hit you take sends you further than the one before.
+  if (mods.block) { popText('BLOCK', headW().add(V(0, 0.2, 0)), '#93c5fd'); return; }
+  const hw = headW(); let dx = d ? +d.dx || 0 : 0, dz = d ? +d.dz || 0 : 0, l = Math.hypot(dx, dz);
+  if (l < 0.2) { const r = remotes[M.opp]; if (r) { dx = hw.x - r.g.headC.x; dz = hw.z - r.g.headC.z; l = Math.hypot(dx, dz); } if (l < 0.01) { dx = 0; dz = -1; l = 1; } }
+  dx /= l; dz /= l;
+  const blk = !!(d && d.b), f = clamp(0.75 + dmg / 40, 0.8, 1.5);
+  if (!blk) kbHits++;
+  hpMe = Math.max(10, 100 - kbHits * 15);
+  const kb = blk ? 2.5 : Math.min(24, (3.5 + 2.5 * (kbHits - 1)) * f);
+  vel.set(dx * kb, 3.2 + Math.min(3, kbHits * 0.4), dz * kb); grounded = false;
+  playHit(clamp(dmg / 30, 0.2, 1)); popText(blk ? 'BLOCK' : 'x' + (kb / 3.5).toFixed(1), hw.clone().add(V(0, 0.25, 0)), blk ? '#93c5fd' : '#f87171');
+  try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, kb / 14), 120); } } catch (e) {}
+}
+function takeHit(dmg, head, d) {
   if (koT > 0 || !M || M.phase !== 'fight') return;
+  if (M.ko) { koHit(dmg, d); return; }
   if (mods.block) { popText('BLOCK', headW().add(V(0, 0.2, 0)), '#93c5fd'); return; } // infinite block mod
   hpMe = Math.max(0, hpMe - dmg); playHit(dmg / 60);
   try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, dmg / 40), 120); } } catch (e) {}
@@ -988,16 +1078,20 @@ function matchUpdate(now) {
   if (M.phase === 'intro') { if (e > 2.5) { M.phase = 'count'; M.t = now; } }
   else if (M.phase === 'count') { if (e >= 3) { M.phase = 'fight'; M.t = now; frozen = false; } }
   else if (M.phase === 'fight') {
+    if (M.ko && !M.fell && room) { // knocked off the platform? you lose the round
+      const h = headW(), lim = KOA.half + 0.2, outXZ = Math.abs(h.x - KOA.x) > lim || Math.abs(h.z - KOA.z) > lim;
+      if ((outXZ && h.y < KOA.top + 0.3) || h.y < KOA.top - 0.45) { M.fell = true; const rd = { id: M.id, round: M.round, w: 1 - M.side, how: 'RING OUT!' }; for (const dl of [0, 150, 400]) setTimeout(() => { if (room) room.emit('rend', rd); }, dl); }
+    }
     if (e > 60 && M.side === 0 && !M.sentTO && room) { // time is up: more health wins the round
       M.sentTO = true; const r = remotes[M.opp]; room.emit('rend', { id: M.id, round: M.round, w: hpMe >= (r ? r.hpv : 0) ? 0 : 1, how: 'TIME!' });
     }
   }
-  else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5) { M.phase = 'end'; M.t = now; awardMatch(); } else { M.round++; beginRound(); } } }
+  else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5 || (M.ko && Math.max(M.score[0], M.score[1]) >= 3)) { M.phase = 'end'; M.t = now; awardMatch(); } else { M.round++; beginRound(); } } }
   else if (M.phase === 'end') { if (e > 6) toLobby(); }
 }
 let outT = 0;
 function ringGuard(dt) { // out of the ropes (over the top or down in the gap beside the ring)? you are put back on your spot
-  const live = mode === 'train' || (mode === 'match' && M && M.phase === 'fight');
+  const live = mode === 'train' || (mode === 'match' && M && !M.ko && M.phase === 'fight');
   if (!live || koT > 0) { outT = 0; return; }
   const r = M ? RINGS[M.a + 1] : RINGS[0], h = headW();
   if (Math.abs(h.x - r.x) > 3.85 || Math.abs(h.z - r.z) > 3.85 || h.y < FLOOR - 0.1) outT += dt; else outT = 0;
@@ -1056,7 +1150,7 @@ function landHit(t, dmg, head, dir, gc, s, blocked) {
     DUM.hp = Math.max(0, DUM.hp - dmg); DUM.rec.addScaledVector(dir, blocked ? 0.02 : Math.min(0.2, dmg * 0.006));
     if (dmg >= DAZE_DMG && DUM.rattle <= 0) DUM.rattle = 1.0; // knocked about for a second, but never frozen
     if (DUM.hp <= 0 && DUM.ko <= 0) DUM.ko = 3.5;
-  } else if (room) room.emit('hit', { id: M.id, to: M.opp, d: Math.round(dmg), h: head ? 1 : 0 });
+  } else if (room) { const pv = gv[s], pl = Math.hypot(pv.x, pv.z) || 1; room.emit('hit', { id: M.id, to: M.opp, d: Math.round(dmg), h: head ? 1 : 0, dx: +(pv.x / pl).toFixed(2), dz: +(pv.z / pl).toFixed(2), b: blocked ? 1 : 0 }); }
 }
 
 // ---- Glove colour studio (lobby): touch a number with a glove = how much red, green and blue (0 to 9) your gloves have ----
@@ -1085,7 +1179,7 @@ function drawStudio(hv) {
 const pvMat = gloveColorMat(), pv = new T.Group(); pv.position.set(-5.7, 0.95, 6); scene.add(pv); // a glove that turns on a stand, in your colour
 GLOVE.forEach((p, i) => { const m = new T.Mesh(p.geo, i === 0 ? pvMat : p.mat); m.scale.setScalar(0.3); m.position.set(-0.97 * 0.3, -0.37 * 0.3, 0.08 * 0.3); pv.add(m); });
 const ped = new T.Mesh(new T.CylinderGeometry(0.3, 0.35, 0.5, 20), new T.MeshLambertMaterial({ color: 0x334155 })); ped.position.set(-5.7, 0.25, 6); scene.add(ped);
-function applyGlove() { localG.setGlove(GL.rgb); mirrorG.setGlove(GL.rgb); pvMat.color.copy(digitsToColor(GL.rgb)); try { localStorage.setItem('gloveRGB', JSON.stringify(GL.rgb)); } catch (e) {} }
+function applyGlove() { localG.setGlove(GL.rgb); mirrorG.setGlove(GL.rgb); if (previewG) previewG.setGlove(GL.rgb); pvMat.color.copy(digitsToColor(GL.rgb)); try { localStorage.setItem('gloveRGB', JSON.stringify(GL.rgb)); } catch (e) {} }
 applyGlove(); drawStudio(-1);
 const touched = [-1, -1]; let studioHover = -1;
 function studioUpdate() {
@@ -1108,97 +1202,147 @@ function studioUpdate() {
   pv.rotation.y += 0.02;
   if (hv !== studioHover || touched[0] >= 0 || touched[1] >= 0) { studioHover = hv; drawStudio(hv); }
 }
-// ---- Cosmetics shop (lobby, left of the glove colour): spend coins, then touch a row with a glove to equip / unequip ----
-const shop = makeSign(1.7, 1.2, 1024, 720); shop.mesh.position.set(-10.9, 0.95, 6); scene.add(shop.mesh);
-let cosOwned = [], cosHead = 0, cosBadge = false, shopMsg = '', shopHover = -1;
+// ---- Cosmetics: the catalogue, the STORE (buy) and the WARDROBE (wear / remove) ----
+const COS = [
+  { id: 1, slot: 'head', name: 'SANTA HAT', price: 300 }, { id: 2, slot: 'head', name: 'BOXING HEADGEAR', price: 500 }, { id: 4, slot: 'head', name: 'GOLD CROWN', price: 700 }, { id: 5, slot: 'head', name: 'TOP HAT', price: 400 },
+  { id: 10, slot: 'face', name: 'SHADES', price: 250 }, { id: 11, slot: 'face', name: 'CLOWN NOSE', price: 200 }, { id: 12, slot: 'face', name: 'MUSTACHE', price: 150 },
+  { id: 20, slot: 'back', name: 'HERO CAPE', price: 450 }, { id: 21, slot: 'back', name: 'BACKPACK', price: 350 }, { id: 22, slot: 'back', name: 'ANGEL WINGS', price: 800 },
+  { id: 30, slot: 'arms', name: 'GOLD CUFFS', price: 400 }, { id: 31, slot: 'arms', name: 'SPIKE BANDS', price: 600 }, { id: 32, slot: 'arms', name: 'NEON BANDS', price: 300 },
+  { id: 3, slot: 'badge', name: 'EARLY ACCESS BADGE', price: 100 }
+];
+const COS_SLOTS = ['head', 'face', 'back', 'arms', 'badge'], cosById = id => COS.find(c => c.id === id);
+let cosOwned = [], cosEq = { head: 0, face: 0, back: 0, arms: 0, badge: 0 };
 try {
-  cosOwned = (JSON.parse(localStorage.getItem('cosOwned') || '[]') || []).filter(x => x === BADGE_ID || COS_ITEMS.some(i => i.id === x));
-  cosHead = parseInt(localStorage.getItem('cosHead'), 10) || 0; cosBadge = localStorage.getItem('cosBadge') === '1';
+  cosOwned = (JSON.parse(localStorage.getItem('cosOwned') || '[]') || []).filter(x => cosById(x));
+  const e = JSON.parse(localStorage.getItem('cosEq') || 'null');
+  if (e) { for (const sl of COS_SLOTS) { const id = e[sl] | 0; cosEq[sl] = (id && cosOwned.includes(id) && cosById(id).slot === sl) ? id : 0; } }
+  else { const h = parseInt(localStorage.getItem('cosHead'), 10) || 0; if (h && cosOwned.includes(h)) cosEq.head = h; if (localStorage.getItem('cosBadge') === '1' && cosOwned.includes(3)) cosEq.badge = 3; }
 } catch (e) {}
-if (cosHead && !cosOwned.includes(cosHead)) cosHead = 0;
-if (!cosOwned.includes(BADGE_ID)) cosBadge = false;
-const bustPed = new T.Mesh(new T.CylinderGeometry(0.3, 0.35, 0.5, 20), new T.MeshLambertMaterial({ color: 0x334155 })); bustPed.position.set(-12.7, 0.25, 6); scene.add(bustPed);
-const bust = new T.Group(), bustHead = new T.Group(); bust.position.set(-12.7, 0.95, 6); bustHead.scale.setScalar(1.7); bustHead.position.z = -0.17; bust.add(bustHead); scene.add(bust); // a head on a stand that wears what you have equipped
-[[SPH_HI, FUR, 0, 0, 0.1, 0.13, 0.13, 0.13], [SPH_HI, FUR, 0, -0.17, 0.09, 0.09, 0.09, 0.09], [SPH_HI, FUR, -0.13, 0, 0.1, 0.035, 0.035, 0.035], [SPH_HI, FUR, 0.13, 0, 0.1, 0.035, 0.035, 0.035], [SPH_HI, SKIN, 0, -0.035, -0.045, 0.075, 0.06, 0.05], [SPH_HI, 0xffffff, -0.042, 0.025, -0.04, 0.022, 0.022, 0.012], [SPH_HI, 0xffffff, 0.042, 0.025, -0.04, 0.022, 0.022, 0.012], [SPH_HI, 0x111111, -0.042, 0.025, -0.05, 0.011, 0.011, 0.006], [SPH_HI, 0x111111, 0.042, 0.025, -0.05, 0.011, 0.011, 0.006]]
-  .forEach(([geo, c, x, y, z, sx, sy, sz]) => { const m = new T.Mesh(geo, lamC(c)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); bustHead.add(m); });
-let bustItem = null;
-function saveCos() { try { localStorage.setItem('cosOwned', JSON.stringify(cosOwned)); localStorage.setItem('cosHead', String(cosHead)); localStorage.setItem('cosBadge', cosBadge ? '1' : '0'); } catch (e) {} }
-function applyCos() {
-  localG.setHead(cosHead); localG.setBadge(cosBadge); mirrorG.setHead(cosHead); mirrorG.setBadge(cosBadge);
-  if (bustItem) { bustHead.remove(bustItem); bustItem = null; }
-  if (cosHead) { bustItem = makeCosmetic(cosHead); if (bustItem) bustHead.add(bustItem); }
-  saveCos(); drawShop(shopHover);
+function wear(g) { g.setCos('head', cosEq.head); g.setCos('face', cosEq.face); g.setCos('back', cosEq.back); g.setCos('arms', cosEq.arms); g.setBadge(!!cosEq.badge); }
+function poseStatic(g, x, y, z, yaw) { // stand a gorilla still (shop mannequins): arms hang down at its sides
+  const hp = V(x, y, z), qy = new T.Quaternion().setFromAxisAngle(Y, yaw), qh = qy.clone().multiply(new T.Quaternion().setFromAxisAngle(XA, -Math.PI / 2)), off = (a, b, c) => V(a, b, c).multiplyScalar(SC).applyQuaternion(qy).add(hp);
+  g.pose(hp, qy, { p: off(-0.34, -0.8, 0.08), q: qh }, { p: off(0.34, -0.8, 0.08), q: qh }, { yaw });
 }
-const SHOP_ROWS = 3, shopTouched = [-1, -1];
-function shopRow(r) { // what row r shows: name, price tag, button text, button colour
-  if (r < 2) { const it = COS_ITEMS[r], own = cosOwned.includes(it.id), on = cosHead === it.id;
-    return { name: it.name, sub: own ? 'OWNED' : it.price + ' COINS', btn: own ? (on ? 'UNEQUIP' : 'EQUIP') : 'BUY', col: own ? (on ? '#b45309' : '#15803d') : (coins >= it.price ? '#ca8a04' : '#475569'), on }; }
-  const own = cosOwned.includes(BADGE_ID);
-  return { name: 'EARLY ACCESS BADGE', sub: own ? 'OWNED' : BADGE_PRICE + ' COINS', btn: own ? (cosBadge ? 'UNEQUIP' : 'EQUIP') : 'BUY', col: own ? (cosBadge ? '#b45309' : '#15803d') : (coins >= BADGE_PRICE ? '#ca8a04' : '#475569'), on: cosBadge };
+
+// ---- the store building: floor, walls, ceiling lights, tiered display with mannequins, a pad that shows you, shelves ----
+const storeG = new T.Group(); scene.add(storeG);
+const sbox = (w, h, d, color, x, y, z) => { const m = new T.Mesh(BOX1, lamC(color)); m.scale.set(w, h, d); m.position.set(x, y, z); storeG.add(m); return m; };
+sbox(16, 0.04, 12, 0x8fa3b8, -22, 0.02, 10);                                           // floor
+sbox(16.2, 0.05, 0.12, 0xfde047, -22, 0.045, 15.95);                                   // yellow line along the front
+sbox(16.2, 3.4, 0.2, 0x9ca3af, -22, 1.7, 3.9); sbox(0.2, 3.4, 12, 0x9ca3af, -30.1, 1.7, 10); // back wall and left wall
+sbox(16.4, 0.15, 12.4, 0x6b7280, -22, 3.45, 10);                                       // ceiling
+for (const z of [6.5, 10, 13.5]) for (const x of [-26, -18]) { const m = new T.Mesh(BOX1, bm(0xffffff)); m.scale.set(4, 0.04, 0.25); m.position.set(x, 3.36, z); storeG.add(m); } // ceiling lights
+for (const [x, z] of [[-14.1, 4.1], [-14.1, 10], [-14.1, 15.9], [-30, 15.9]]) sbox(0.25, 3.4, 0.25, 0x94a3b8, x, 1.7, z); // pillars
+const storeSign = makeSign(5.4, 0.9, 1024, 171); storeSign.mesh.position.set(-22, 2.75, 4.02); storeG.add(storeSign.mesh);
+drawSign(storeSign, [{ t: 'COSMETICS STORE', size: 84, color: '#fde047' }]);
+sbox(12.2, 0.8, 1.4, 0xa5b4cf, -21.5, 0.4, 4.8); sbox(12.2, 0.4, 1.5, 0xb8c4dc, -21.5, 0.2, 6.25); // the tiered display
+const DISPLAY = [ // what each mannequin wears; the tag shows the main item. Mannequins with back items turn their back to you.
+  { x: -26, eq: { head: 1, face: 11 }, tag: 1 }, { x: -24, eq: { head: 2, face: 10, arms: 30 }, tag: 2 }, { x: -22, eq: { head: 4, back: 20 }, tag: 4, back: 1 },
+  { x: -20, eq: { head: 5, face: 12, arms: 32 }, tag: 5 }, { x: -18, eq: { back: 22, arms: 31 }, tag: 22, back: 1 }, { x: -16, eq: { back: 21, face: 10 }, tag: 21, back: 1 }
+];
+DISPLAY.forEach(d => {
+  const m = makeGorilla({ low: true }); storeG.add(m.root);
+  for (const sl in d.eq) m.setCos(sl, d.eq[sl]);
+  poseStatic(m, d.x, 0.8 + 0.62, 4.8, d.back ? 0 : Math.PI);
+  const it = cosById(d.tag), tg = makeSign(0.84, 0.27, 420, 135); tg.mesh.position.set(d.x, 0.62, 6.9); storeG.add(tg.mesh);
+  drawSign(tg, [{ t: it.name, size: 34, color: '#fff' }, { t: it.price + ' COINS', size: 30, color: '#fbbf24' }]);
+});
+const PAD = { x: -21.5, z: 9.2 };
+const padM = new T.Mesh(new T.CylinderGeometry(1.2, 1.25, 0.06, 32), new T.MeshLambertMaterial({ color: 0x7dd3fc })); padM.position.set(PAD.x, 0.03, PAD.z); storeG.add(padM);
+const padR = new T.Mesh(new T.RingGeometry(1.2, 1.3, 40), bm(0xffffff)); padR.rotation.x = -Math.PI / 2; padR.position.set(PAD.x, 0.07, PAD.z); storeG.add(padR);
+const padP = new T.Mesh(new T.CylinderGeometry(0.24, 0.3, 0.5, 16), lamC(0x475569)); padP.position.set(PAD.x, 0.31, PAD.z); storeG.add(padP);
+const padSign = makeSign(1.6, 0.3, 512, 96); padSign.mesh.position.set(PAD.x, 0.35, PAD.z + 1.55); storeG.add(padSign.mesh); drawSign(padSign, [{ t: 'YOUR LOOK', size: 44, color: '#7dd3fc' }]);
+previewG = makeGorilla({ gloves: true }); storeG.add(previewG.root); previewG.setGlove(GL.rgb);
+let previewYaw = 0;
+// shelves on the left wall with a few items to look at
+sbox(0.1, 2.3, 3.6, 0x64748b, -29.95, 1.25, 10.5); sbox(0.5, 0.06, 3.4, 0xe2e8f0, -29.75, 0.9, 10.5); sbox(0.5, 0.06, 3.4, 0xe2e8f0, -29.75, 1.7, 10.5);
+[[4, 9.3, 0.93, 0.075], [5, 10.5, 0.93, 0.1], [10, 11.7, 0.93, -0.03], [12, 9.3, 1.73, -0.06], [11, 10.5, 1.73, -0.03]].forEach(([id, z, y, dy]) => {
+  const it = makeCosmetic(id); if (!it) return; const k = 2.2; it.scale.setScalar(k); it.rotation.y = -Math.PI / 2; it.position.set(-29.7 + 0.1 * k * 0.0, y - dy * k, z); storeG.add(it);
+});
+
+// ---- the two touch panels: STORE (buy) on a stand, WARDROBE (wear / remove) on a cabinet ----
+function makePanel(kind, x) { const sign = makeSign(1.7, 1.2, 1024, 720); sign.mesh.position.set(x, 0.95, 13.82); storeG.add(sign.mesh); return { kind, sign, tab: 0, hover: '', msg: '', touched: ['', ''] }; }
+const P_STORE = makePanel('store', -26.5), P_WARD = makePanel('ward', -16.5);
+sbox(1.9, 1.3, 0.06, 0x1e293b, -26.5, 0.95, 13.77); sbox(0.08, 1.9, 0.08, 0x475569, -27.4, 0.95, 13.7); sbox(0.08, 1.9, 0.08, 0x475569, -25.6, 0.95, 13.7);
+const buyTag = makeSign(1.7, 0.3, 512, 90); buyTag.mesh.position.set(-26.5, 1.8, 13.8); storeG.add(buyTag.mesh); drawSign(buyTag, [{ t: 'BUY HERE', size: 44, color: '#fde047' }]);
+sbox(2.1, 2.5, 0.5, 0x7c5a3a, -16.5, 1.25, 13.5); sbox(2.2, 0.08, 0.56, 0x5b3f26, -16.5, 2.52, 13.5); sbox(0.03, 2.3, 0.02, 0x3b2a18, -16.5, 1.25, 13.76); // wardrobe cabinet
+for (const sx of [-1, 1]) { const k = new T.Mesh(G_SPH, GOLDM()); k.scale.setScalar(0.035); k.position.set(-16.5 + sx * 0.1, 1.25, 13.78); storeG.add(k); }
+const wardTag = makeSign(1.7, 0.3, 512, 90); wardTag.mesh.position.set(-16.5, 1.9, 13.8); storeG.add(wardTag.mesh); drawSign(wardTag, [{ t: 'WARDROBE', size: 44, color: '#a5f3fc' }]);
+function panelList(P) { const l = COS.filter(c => c.slot === COS_SLOTS[P.tab]); return P.kind === 'ward' ? l.filter(c => cosOwned.includes(c.id)) : l; }
+function drawPanel(P) {
+  const c = P.sign.c, store = P.kind === 'store'; c.clearRect(0, 0, 1024, 720); rrect(c, 4, 4, 1016, 712, 30); c.fillStyle = 'rgba(10,12,20,0.92)'; c.fill();
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = store ? '#fde047' : '#a5f3fc'; c.font = 'bold 54px monospace'; c.fillText(store ? 'COSMETICS STORE' : 'WARDROBE', 512, 50);
+  c.fillStyle = '#fbbf24'; c.font = 'bold 30px monospace'; c.fillText(store ? 'YOUR COINS: ' + coins : 'touch an item to wear / remove it', 512, 96);
+  COS_SLOTS.forEach((sl, i) => { const x = 20 + i * 197, act = i === P.tab, hv = P.hover === 't' + i; rrect(c, x, 118, 188, 58, 14); c.fillStyle = act ? (store ? '#ca8a04' : '#0e7490') : hv ? '#334155' : '#1e293b'; c.fill(); c.fillStyle = '#fff'; c.font = 'bold 30px monospace'; c.fillText(sl.toUpperCase(), x + 94, 148); });
+  const list = panelList(P);
+  if (!list.length) { c.fillStyle = '#94a3b8'; c.font = 'bold 32px monospace'; c.fillText('NOTHING OWNED YET', 512, 360); c.font = 'bold 26px monospace'; c.fillText('BUY ITEMS AT THE STORE', 512, 410); }
+  list.slice(0, 4).forEach((it, r) => {
+    const y0 = 196 + r * 118, own = cosOwned.includes(it.id), on = cosEq[it.slot] === it.id, hv = P.hover === 'r' + r;
+    rrect(c, 20, y0, 984, 108, 16); c.fillStyle = hv ? '#334155' : '#1e293b'; c.fill(); c.lineWidth = 3; c.strokeStyle = on ? '#22c55e' : hv ? '#e2e8f0' : '#334155'; c.stroke();
+    c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = 'bold 40px monospace'; c.fillText(it.name, 44, y0 + 40);
+    c.font = 'bold 28px monospace'; c.fillStyle = own ? '#4ade80' : '#fbbf24'; c.fillText(own ? (on ? 'WEARING' : 'OWNED') : it.price + ' COINS', 44, y0 + 82);
+    let btn, col; if (store) { btn = own ? 'OWNED' : 'BUY'; col = own ? '#475569' : (coins >= it.price ? '#ca8a04' : '#475569'); } else { btn = on ? 'REMOVE' : 'WEAR'; col = on ? '#b45309' : '#15803d'; }
+    rrect(c, 700, y0 + 14, 280, 80, 18); c.fillStyle = col; c.fill(); c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 38px monospace'; c.fillText(btn, 840, y0 + 54);
+  });
+  c.textAlign = 'center'; c.fillStyle = P.msg === 'NOT ENOUGH COINS' ? '#f87171' : '#94a3b8'; c.font = 'bold 26px monospace'; c.fillText(P.msg || 'touch with your glove', 512, 698);
+  P.sign.tex.needsUpdate = true;
 }
-function drawShop(hv) {
-  const c = shop.c; c.clearRect(0, 0, 1024, 720); rrect(c, 4, 4, 1016, 712, 30); c.fillStyle = 'rgba(10,12,20,0.9)'; c.fill();
-  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fde047'; c.font = 'bold 56px monospace'; c.fillText('COSMETICS', 512, 60);
-  c.fillStyle = '#fbbf24'; c.font = 'bold 34px monospace'; c.fillText('YOUR COINS: ' + coins, 512, 112);
-  for (let r = 0; r < SHOP_ROWS; r++) {
-    const y0 = 140 + r * 150, d = shopRow(r), hov = hv === r;
-    rrect(c, 20, y0, 984, 130, 16); c.fillStyle = hov ? '#334155' : '#1e293b'; c.fill(); c.lineWidth = 3; c.strokeStyle = d.on ? '#22c55e' : hov ? '#e2e8f0' : '#334155'; c.stroke();
-    c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = 'bold 44px monospace'; c.fillText(d.name, 44, y0 + 48);
-    c.fillStyle = d.sub === 'OWNED' ? '#4ade80' : '#fbbf24'; c.font = 'bold 30px monospace'; c.fillText(d.sub, 44, y0 + 94);
-    rrect(c, 700, y0 + 20, 280, 90, 18); c.fillStyle = d.col; c.fill();
-    c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 40px monospace'; c.fillText(d.btn, 840, y0 + 66);
-  }
-  c.fillStyle = shopMsg === 'NOT ENOUGH COINS' ? '#f87171' : '#94a3b8'; c.font = 'bold 28px monospace'; c.fillText(shopMsg || 'touch a row with your glove', 512, 668);
-  shop.tex.needsUpdate = true;
-}
-function shopAct(r) {
-  if (r < 2) {
-    const it = COS_ITEMS[r];
-    if (!cosOwned.includes(it.id)) { if (coins >= it.price) { addCoins(-it.price); cosOwned.push(it.id); cosHead = it.id; shopMsg = 'BOUGHT ' + it.name; } else shopMsg = 'NOT ENOUGH COINS'; }
-    else if (cosHead === it.id) { cosHead = 0; shopMsg = 'UNEQUIPPED ' + it.name; } else { cosHead = it.id; shopMsg = 'EQUIPPED ' + it.name; }
-  } else if (!cosOwned.includes(BADGE_ID)) {
-    if (coins >= BADGE_PRICE) { addCoins(-BADGE_PRICE); cosOwned.push(BADGE_ID); cosBadge = true; shopMsg = 'BOUGHT EARLY ACCESS BADGE'; } else shopMsg = 'NOT ENOUGH COINS';
-  } else { cosBadge = !cosBadge; shopMsg = cosBadge ? 'BADGE EQUIPPED' : 'BADGE REMOVED'; }
+function drawShop() { drawPanel(P_STORE); drawPanel(P_WARD); } // (also called when your coins change)
+function saveCos() { try { localStorage.setItem('cosOwned', JSON.stringify(cosOwned)); localStorage.setItem('cosEq', JSON.stringify(cosEq)); } catch (e) {} }
+function applyCos() { wear(localG); wear(mirrorG); wear(previewG); saveCos(); drawShop(); }
+function panelAct(P, id) {
+  if (id[0] === 't') { P.tab = +id.slice(1); P.msg = ''; drawPanel(P); return; }
+  const it = panelList(P)[+id.slice(1)]; if (!it) return;
+  if (P.kind === 'store') {
+    if (cosOwned.includes(it.id)) P.msg = 'ALREADY OWNED - WEAR IT IN THE WARDROBE';
+    else if (coins >= it.price) { addCoins(-it.price); cosOwned.push(it.id); cosEq[it.slot] = it.id; P.msg = 'BOUGHT ' + it.name; }
+    else P.msg = 'NOT ENOUGH COINS';
+  } else { cosEq[it.slot] = cosEq[it.slot] === it.id ? 0 : it.id; P.msg = (cosEq[it.slot] ? 'WEARING ' : 'REMOVED ') + it.name; }
   applyCos();
+}
+function panelHit(P, gc) { // which button of the panel is this glove on / touching?
+  const S = P.sign.mesh.position, dz = gc.z - S.z, cx = 512 + (gc.x - S.x) * 602, cy = 360 - (gc.y - S.y) * 600; let id = '';
+  if (dz > 0.25 || dz < -0.2 || cx < 20 || cx > 1004) return { id, touch: false };
+  if (cy > 118 && cy < 176) { const i = Math.floor((cx - 20) / 197); if (i >= 0 && i < 5 && (cx - 20) % 197 < 188) id = 't' + i; }
+  else { const n = Math.min(4, panelList(P).length); for (let r = 0; r < n; r++) { const y0 = 196 + r * 118; if (cy > y0 && cy < y0 + 108) id = 'r' + r; } }
+  return { id, touch: id !== '' && dz < 0.1 };
 }
 function shopUpdate() {
   if (mode !== 'lobby') return;
-  bust.rotation.y += 0.02;
-  const P = shop.mesh.position; let hv = -1;
-  for (let s = 0; s < 2; s++) {
-    const gc = localG.gc[s], dz = gc.z - P.z, cx = 512 + (gc.x - P.x) * 602, cy = 360 - (gc.y - P.y) * 600; let row = -1;
-    if (dz < 0.25 && dz > -0.2 && cx > 20 && cx < 1004) for (let r = 0; r < SHOP_ROWS; r++) { const y0 = 140 + r * 150; if (cy > y0 && cy < y0 + 130) row = r; }
-    if (row >= 0) hv = row;
-    if (row >= 0 && dz < 0.1) {
-      if (shopTouched[s] !== row) {
-        shopTouched[s] = row; shopAct(row);
-        try { const g = hands[s ? 'right' : 'left'].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(0.5, 60); } catch (e) {}
-      }
-    } else shopTouched[s] = -1;
+  previewYaw += 0.012; poseStatic(previewG, PAD.x, 0.56 + 0.62, PAD.z, previewYaw); // the you on the pad turns slowly
+  for (const P of [P_STORE, P_WARD]) {
+    let hv = '';
+    for (let s = 0; s < 2; s++) {
+      const h = panelHit(P, localG.gc[s]); if (h.id) hv = h.id;
+      if (h.touch) {
+        if (P.touched[s] !== h.id) { P.touched[s] = h.id; panelAct(P, h.id); try { const g = hands[s ? 'right' : 'left'].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(0.5, 60); } catch (e) {} }
+      } else P.touched[s] = '';
+    }
+    if (hv !== P.hover) { P.hover = hv; drawPanel(P); }
   }
-  if (hv !== shopHover) { shopHover = hv; drawShop(hv); }
 }
 applyCos();
+
 // ---- Mirror (lobby, next to the cosmetics shop): shows you wearing what you have equipped ----
-const MIR = { x: -15.6, y: 0.2, z: 6, w: 1.5, h: 2.0 };
+const MIR = { x: -29, y: 0.2, z: 4.03, w: 1.5, h: 2.0 }; // on the back wall of the store
 const mirRT = new T.WebGLRenderTarget(480, 640), mirCam = new T.PerspectiveCamera(60, MIR.w / MIR.h, 0.05, 160);
 const mirGeo = new T.PlaneGeometry(MIR.w, MIR.h); { const uv = mirGeo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); } // a mirror flips left and right
 const mirMat = new T.MeshBasicMaterial({ map: mirRT.texture }); patchFx(mirMat);
-const mirror = new T.Mesh(mirGeo, mirMat); mirror.position.set(MIR.x, MIR.y + MIR.h / 2, MIR.z); scene.add(mirror);
-const mirFrame = new T.Mesh(new T.BoxGeometry(MIR.w + 0.16, MIR.h + 0.16, 0.06), new T.MeshLambertMaterial({ color: 0xfde047 })); mirFrame.position.set(MIR.x, MIR.y + MIR.h / 2, MIR.z - 0.04); scene.add(mirFrame);
-const mirPost = new T.Mesh(new T.BoxGeometry(0.12, MIR.y + 0.1, 0.08), new T.MeshLambertMaterial({ color: 0x334155 })); mirPost.position.set(MIR.x, (MIR.y + 0.1) / 2 - 0.05, MIR.z - 0.04); scene.add(mirPost);
+const mirror = new T.Mesh(mirGeo, mirMat); mirror.position.set(MIR.x, MIR.y + MIR.h / 2, MIR.z); storeG.add(mirror);
+const mirFrame = new T.Mesh(new T.BoxGeometry(MIR.w + 0.16, MIR.h + 0.16, 0.06), new T.MeshLambertMaterial({ color: 0xfde047 })); mirFrame.position.set(MIR.x, MIR.y + MIR.h / 2, MIR.z - 0.04); storeG.add(mirFrame);
+const mirPost = new T.Mesh(new T.BoxGeometry(0.12, MIR.y + 0.1, 0.08), new T.MeshLambertMaterial({ color: 0x334155 })); mirPost.position.set(MIR.x, (MIR.y + 0.1) / 2 - 0.05, MIR.z - 0.04); storeG.add(mirPost);
 function mirrorRender() {
   if (mode !== 'lobby' || !poseArgs) return;
   const h = headW(), d = h.z - MIR.z;
-  if (d < 0.25 || d > 9 || Math.abs(h.x - MIR.x) > 9) return; // only when you stand in front of it
-  mirrorG.pose(...poseArgs); mirrorG.root.visible = true; localG.root.visible = false; mirror.visible = false;
+  if (d < 0.25 || d > 14 || Math.abs(h.x - MIR.x) > 16) return; // only when you stand in front of it
+  mirrorG.pose(...poseArgs); mirrorG.root.visible = true; localG.root.visible = false; mirror.visible = false; mirFrame.visible = mirPost.visible = false; const hl = hands.left.mesh.visible, hr = hands.right.mesh.visible; hands.left.mesh.visible = hands.right.mesh.visible = false;
   mirCam.position.set(h.x, h.y, MIR.z - d); mirCam.quaternion.setFromAxisAngle(Y, Math.PI); mirCam.updateMatrixWorld(true);
-  const n = 0.05, k = n / d, xl = MIR.x - MIR.w / 2, xr = MIR.x + MIR.w / 2;
+  const n = d * 0.999, k = n / d, xl = MIR.x - MIR.w / 2, xr = MIR.x + MIR.w / 2;
   mirCam.projectionMatrix.makePerspective(-(xr - h.x) * k, -(xl - h.x) * k, (MIR.y + MIR.h - h.y) * k, (MIR.y - h.y) * k, n, 160);
   mirCam.projectionMatrixInverse.copy(mirCam.projectionMatrix).invert();
   const xrOn = renderer.xr.enabled, prevRT = renderer.getRenderTarget(); renderer.xr.enabled = false;
   renderer.setRenderTarget(mirRT); renderer.clear(); renderer.render(scene, mirCam); renderer.setRenderTarget(prevRT);
-  renderer.xr.enabled = xrOn; mirror.visible = true; localG.root.visible = true; mirrorG.root.visible = false;
+  renderer.xr.enabled = xrOn; mirror.visible = mirFrame.visible = mirPost.visible = true; hands.left.mesh.visible = hl; hands.right.mesh.visible = hr; localG.root.visible = true; mirrorG.root.visible = false;
 }
 // ---- If you ever end up under a floor (stuck in the ground), this puts you back on top of it ----
 function antiStuck() {
@@ -1336,6 +1480,7 @@ function circleUpdate(now) {
 let cullT = 0;
 function cullWorld() {
   const h = headW();
+  storeG.visible = Math.hypot(h.x + 22, h.z - 10) < 42;
   ringMeshes.forEach((m, i) => { m.visible = Math.hypot(h.x - RINGS[i].x, h.z - RINGS[i].z) < 62; spectators[i].visible = Math.hypot(h.x - RINGS[i].x, h.z - RINGS[i].z) < 52; });
 }
 
@@ -1361,7 +1506,7 @@ function gameFrame(dt, now) {
   else if (trainKO) { trainKO = false; hpMe = 100; daze = 0; DUM.hp = 100; DUM.ko = 0; enterTrain(); } // knocked out by the dummy: back on your feet
   circleUpdate(now); studioUpdate(); shopUpdate(); modPanelUpdate(); toolsUpdate(dt, now);
   const q = rig.quaternion;
-  poseArgs = [headW(), q.clone().multiply(headQ), { p: L.last.clone(), q: q.clone().multiply(L.grip.quaternion) }, { p: R.last.clone(), q: q.clone().multiply(R.grip.quaternion) }, {}];
+  poseArgs = [headW().clone(), q.clone().multiply(headQ), { p: L.last.clone(), q: q.clone().multiply(L.grip.quaternion) }, { p: R.last.clone(), q: q.clone().multiply(R.grip.quaternion) }, {}];
   localG.pose(...poseArgs);
   dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now); ringGuard(dt);
   const m = hudText(); if (m) showMsg(m[0], m[1], m[2]); else clearMsg();
