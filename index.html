@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>VR Boxing</title>
+<title>Thriller Of The Gollila</title>
 <style>
 :root{--bg:#0e1218;--fg:#e8ecf4;--card:#161c26e6;--ac:#f59e0b;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#f4f6fa;--fg:#14181f;--card:#ffffffe6}}
@@ -20,7 +20,7 @@ button:disabled{opacity:.5;cursor:default}
 </head>
 <body>
 <div id="ui">
-  <h1>VR Boxing</h1>
+  <h1>Thriller Of The Gollila</h1>
   <p>Train on the dummy, or step into a circle to fight another player. Everyone who opens this page is in the same lobby. Swing your arms to move, punch to hit.</p>
   <button id="vr" disabled>Checking VR…</button>
   <p id="msg">Right stick: snap turn.</p>
@@ -238,7 +238,7 @@ function makeGorilla(o) {
     const pl = new T.Mesh(new T.PlaneGeometry(0.3, 0.075), new T.MeshBasicMaterial({ map: tex, transparent: true }));
     pl.position.set(0, -0.44, -0.05); pl.rotation.y = Math.PI; root.add(pl);
   }
-  g.cos = { head: 0, face: 0, back: 0, arms: 0 }; g.cosItem = {}; g.armG = [new T.Group(), new T.Group()]; root.add(g.armG[0], g.armG[1]);
+  g.cos = { head: 0, face: 0, back: 0, arms: 0 }; g.cosItem = {}; g.armG = [new T.Group(), new T.Group()]; root.add(g.armG[0], g.armG[1]); g.fa = [{ E: V(), H: V() }, { E: V(), H: V() }]; // forearm elbow / wrist points (body space), for things strapped to the arm
   g.setCos = (slot, id) => { // cosmetics: slot = head / face / back / arms
     id = id | 0; if (g.cos[slot] === id) return; g.cos[slot] = id;
     if (slot === 'arms') { g.armG.forEach((ag, s) => { while (ag.children.length) ag.remove(ag.children[0]); if (id) { const it = makeCosmetic(id, s); if (it) ag.add(it); } }); return; }
@@ -273,6 +273,7 @@ function makeGorilla(o) {
       if (pole.lengthSq() < 1e-6) pole.set(0, 0, 1);
       const E = S.clone().addScaledVector(dir, D / 2).addScaledVector(pole.normalize(), hh);
       seg(A.up, S, E, 0.062); seg(A.lo, E, hLoc, 0.055);
+      g.fa[s].E.copy(E); g.fa[s].H.copy(hLoc);
       const ag = g.armG[s]; if (ag.children.length) { ag.position.copy(hLoc); ag.quaternion.setFromUnitVectors(Y, E.clone().sub(hLoc).normalize()); } // arm items sit on the forearm, counted from the wrist
       if (A.sh) { A.sh.position.copy(S); A.el.position.copy(E); }
       const lq = inv.clone().multiply(H.q).slerp(LIMPQ, fe), hd = V(0, 0, -1).applyQuaternion(lq), tv = V(0, 1, 0).applyQuaternion(lq);
@@ -372,7 +373,27 @@ const KOA = { x: 0, z: 36, half: 8, top: 3 }, KO_BOX = 11, KO_BOX_TOP = 17, koTr
   gq([cx - b, 0, cz - b], [0, 0, 2 * b], [0, bt, 0], m, hh); gq([cx + b, 0, cz - b], [0, 0, 2 * b], [0, bt, 0], m, hh);
   gq([cx - b, bt, cz - b], [2 * b, 0, 0], [0, 0, 2 * b], m, m);
 })();
-const triList = new Float32Array(18 + RINGS.length * (ringTris.length + boxTris.length) + koTris.length);
+// solid furniture: store walls / ceiling / steps / stands / cabinet / shelves, the glove stand, the studio, and the spectator seats (you can no longer walk through them)
+const solidTris = [];
+function solidBox(cx, cy, cz, w, h, d) {
+  const gq = (o, u, v, nu, nv) => { for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const pt = (a, b) => [o[0] + u[0] * a / nu + v[0] * b / nv, o[1] + u[1] * a / nu + v[1] * b / nv, o[2] + u[2] * a / nu + v[2] * b / nv]; const A = pt(i, j), B = pt(i + 1, j), C = pt(i + 1, j + 1), D = pt(i, j + 1); solidTris.push(...A, ...B, ...C, ...A, ...C, ...D); } };
+  const nx = Math.max(1, Math.ceil(w / 2)), ny = Math.max(1, Math.ceil(h / 2)), nz = Math.max(1, Math.ceil(d / 2)), x0 = cx - w / 2, y0 = cy - h / 2, z0 = cz - d / 2;
+  gq([x0, y0, z0], [w, 0, 0], [0, h, 0], nx, ny); gq([x0, y0, z0 + d], [w, 0, 0], [0, h, 0], nx, ny);
+  gq([x0, y0, z0], [0, 0, d], [0, h, 0], nz, ny); gq([x0 + w, y0, z0], [0, 0, d], [0, h, 0], nz, ny);
+  gq([x0, y0, z0], [w, 0, 0], [0, 0, d], nx, nz); gq([x0, y0 + h, z0], [w, 0, 0], [0, 0, d], nx, nz);
+}
+[[-22, 1.7, 3.9, 16.2, 3.4, 0.2], [-30.1, 1.7, 10, 0.2, 3.4, 12], [-22, 3.45, 10, 16.4, 0.15, 12.4],                   // store: back wall, left wall, ceiling
+ [-14.1, 1.7, 4.1, 0.25, 3.4, 0.25], [-14.1, 1.7, 10, 0.25, 3.4, 0.25], [-14.1, 1.7, 15.9, 0.25, 3.4, 0.25], [-30, 1.7, 15.9, 0.25, 3.4, 0.25], // pillars
+ [-21.5, 0.4, 4.8, 12.2, 0.8, 1.4], [-21.5, 0.2, 6.25, 12.2, 0.4, 1.5],                                                // the tiered display
+ [-26.5, 0.95, 13.6, 1.9, 1.3, 0.1], [-27.4, 0.95, 13.7, 0.08, 1.9, 0.08], [-25.6, 0.95, 13.7, 0.08, 1.9, 0.08],       // buy stand (kept a bit behind the panel so your glove can still touch it)
+ [-16.5, 1.25, 13.45, 2.1, 2.5, 0.4], [-29.75, 1.25, 10.5, 0.5, 2.3, 3.6], [-21.5, 0.31, 9.2, 0.6, 0.5, 0.6],           // wardrobe, shelves, pad stand
+ [-8, 0.95, 5.74, 1.7, 1.2, 0.2], [-5.7, 0.25, 6, 0.6, 0.5, 0.6]                                                       // glove studio, glove stand
+].forEach(b => solidBox(...b));
+for (const r of RINGS) { // spectator seats around every ring
+  const seats = []; for (const dz of [-2.4, 0, 2.4]) { seats.push([r.x - 6, r.z + dz]); seats.push([r.x + 6, r.z + dz]); } for (const dx of [-3.6, -1.2, 1.2, 3.6]) seats.push([r.x + dx, r.z - 6]);
+  seats.forEach(([x, z]) => solidBox(x, 0.65, z, 0.9, 1.3, 0.9));
+}
+const triList = new Float32Array(18 + RINGS.length * (ringTris.length + boxTris.length) + koTris.length + solidTris.length);
 triList.set([-60, 0, -70, 60, 0, -70, 60, 0, 50, -60, 0, -70, 60, 0, 50, -60, 0, 50], 0);
 RINGS.forEach((r, i) => {
   const off = 18 + i * (ringTris.length + boxTris.length);
@@ -381,6 +402,7 @@ RINGS.forEach((r, i) => {
   for (let j = 0; j < boxTris.length; j += 3) { triList[o2 + j] = boxTris[j] + r.x; triList[o2 + j + 1] = boxTris[j + 1]; triList[o2 + j + 2] = boxTris[j + 2] + r.z; }
 });
 triList.set(koTris, 18 + RINGS.length * (ringTris.length + boxTris.length));
+triList.set(solidTris, 18 + RINGS.length * (ringTris.length + boxTris.length) + koTris.length);
 
 // ---- Seats with spectators (gorillas that look like the player, no gloves) ----
 const npcProto = makeGorilla({ low: true, legs: true });
@@ -436,7 +458,7 @@ drawSign(arenaSign[3], [{ t: arenaName(3), size: 46, color: '#fdba74' }, { t: 'S
   const top = new T.Mesh(new T.PlaneGeometry(2 * h, 2 * h), new T.MeshLambertMaterial({ map: new T.CanvasTexture(cv) })); top.rotation.x = -Math.PI / 2; top.position.set(KOA.x, t + 0.01, KOA.z); scene.add(top);
 }
 const lobbySign = makeSign(3.6, 1.6, 768, 360); lobbySign.mesh.position.set(0, 2.8, 6); scene.add(lobbySign.mesh);
-drawSign(lobbySign, [{ t: 'VR BOXING', size: 70, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 32 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 32 }]);
+drawSign(lobbySign, [{ t: 'THRILLER OF THE GOLLILA', size: 40, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 32 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 32 }]);
 const trainSign = makeSign(2.6, 0.6, 640, 150); trainSign.mesh.position.set(RINGS[0].x, 2.4, RINGS[0].z + 7.4); scene.add(trainSign.mesh);
 drawSign(trainSign, [{ t: 'TRAINING RING', size: 50, color: '#4ade80' }, { t: 'step in the green circle', size: 32 }]);
 
@@ -726,7 +748,7 @@ function makeMqttRoom(mqttLib, cfg) {
     const o = {}; if (!d || typeof d !== 'object') return o;
     if (Array.isArray(d.p)) o.p = d.p.slice(0, 21).map(num);
     if (Array.isArray(d.gl)) o.gl = d.gl.slice(0, 3).map(num);
-    for (const k of ['c', 'hp', 'dz', 'ko', 'ar', 'hm', 'iv', 'ad', 'hd', 'eb', 'fc', 'bk', 'am']) if (k in d) o[k] = num(d[k]);
+    for (const k of ['c', 'hp', 'dz', 'ko', 'ar', 'hm', 'iv', 'ad', 'hd', 'eb', 'fc', 'bk', 'am', 'sk']) if (k in d) o[k] = num(d[k]);
     return o;
   }
   function onMsg(topic, payload) {
@@ -772,9 +794,9 @@ const DAZE_DMG = 22;
 let trainKO = false;
 let banned = false; try { banned = localStorage.getItem('boxBanned') === '1'; } catch (e) {} // banned players can't join the online lobby
 const mods = {}; // owner tools, switched on in the secret mod menu
-const localG = makeGorilla({ gloves: true, plate: 'GORILLA', self: true }); // you: a gorilla with boxing gloves
+const localG = makeGorilla({ gloves: true, plate: 'GOLLILA', self: true }); // you: a gorilla with boxing gloves
 scene.add(localG.root);
-const mirrorG = makeGorilla({ gloves: true, plate: 'GORILLA' }); mirrorG.root.visible = false; scene.add(mirrorG.root); // what the mirror shows: you, with face + head gear
+const mirrorG = makeGorilla({ gloves: true, plate: 'GOLLILA' }); mirrorG.root.visible = false; scene.add(mirrorG.root); // what the mirror shows: you, with face + head gear
 let poseArgs = null, previewG = null; // previewG: the full-size you on the store's display pad
 
 // ---- Sound: the punch sound you uploaded ----
@@ -808,14 +830,21 @@ let hpKey = '';
 function drawHp(opp, label) {
   const k = Math.round(hpMe) + '|' + Math.round(opp) + '|' + label; if (k === hpKey) return; hpKey = k;
   const c = hpS.c; c.clearRect(0, 0, 512, 96); rrect(c, 2, 2, 508, 92, 14); c.fillStyle = 'rgba(10,12,20,0.7)'; c.fill();
+  if (M && M.ko) { // knock out mode: show the knock back percentage instead of health bars
+    const pc = v => v < 50 ? '#f8fafc' : v < 100 ? '#fde047' : v < 150 ? '#fb923c' : '#ef4444';
+    c.textAlign = 'center'; c.font = 'bold 22px monospace'; c.fillStyle = '#fde047'; c.fillText(label, 256, 24);
+    c.font = 'bold 38px monospace'; c.fillStyle = pc(hpMe); c.fillText('YOU ' + Math.round(hpMe) + '%', 128, 68); c.fillStyle = pc(opp); c.fillText('OPP ' + Math.round(opp) + '%', 384, 68);
+    hpS.tex.needsUpdate = true; return;
+  }
   const bar = (x, v, col, lab) => { c.fillStyle = '#334155'; c.fillRect(x, 50, 210, 26); c.fillStyle = col; c.fillRect(x, 50, 210 * clamp(v / 100, 0, 1), 26); c.fillStyle = '#fff'; c.font = 'bold 22px monospace'; c.textAlign = 'left'; c.fillText(lab + ' ' + Math.round(v), x, 34); };
   bar(20, hpMe, '#22c55e', 'YOU'); bar(282, opp, '#ef4444', M ? 'OPP' : 'DUMMY');
   c.textAlign = 'center'; c.font = 'bold 22px monospace'; c.fillStyle = '#fde047'; c.fillText(label, 256, 30);
   hpS.tex.needsUpdate = true;
 }
-function drawBar(b, v, label) { // small bar that floats over a head
-  const k = Math.round(v) + label; if (b.key === k) return; b.key = k;
+function drawBar(b, v, label, pct) { // small bar (or, in knock out mode, the knock back percentage) that floats over a head
+  const k = Math.round(v) + label + (pct ? 'p' : ''); if (b.key === k) return; b.key = k;
   const c = b.c; c.clearRect(0, 0, 256, 64); c.fillStyle = 'rgba(10,12,20,0.7)'; c.fillRect(0, 0, 256, 64);
+  if (pct) { c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = 'bold 18px monospace'; c.fillText(label, 128, 16); c.fillStyle = v < 50 ? '#f8fafc' : v < 100 ? '#fde047' : v < 150 ? '#fb923c' : '#ef4444'; c.font = 'bold 40px monospace'; c.fillText(Math.round(v) + '%', 128, 50); b.tex.needsUpdate = true; return; }
   c.fillStyle = '#334155'; c.fillRect(10, 36, 236, 20); c.fillStyle = v > 30 ? '#22c55e' : '#ef4444'; c.fillRect(10, 36, 236 * clamp(v / 100, 0, 1), 20);
   c.fillStyle = '#fff'; c.font = 'bold 22px monospace'; c.textAlign = 'center'; c.fillText(label, 128, 20); b.tex.needsUpdate = true;
 }
@@ -936,7 +965,7 @@ let room = null, myPeer = '', peerList = [], lastNet = 0;
 const remotes = {};
 function ensureRemote(id) {
   if (remotes[id]) return remotes[id];
-  const r = { g: makeGorilla({ gloves: true, plate: 'GORILLA' }), hp: V(0, 3, 0), hq: new T.Quaternion(), l: { p: V(), q: new T.Quaternion() }, r: { p: V(), q: new T.Quaternion() }, tgt: null, fall: 0, hpv: 100, dz: false, ko: false, bar: makeSign(0.5, 0.12, 256, 64), first: true, hammer: makeHammer(), hm: false, iv: false, banned: false };
+  const r = { g: makeGorilla({ gloves: true, plate: 'GOLLILA' }), hp: V(0, 3, 0), hq: new T.Quaternion(), l: { p: V(), q: new T.Quaternion() }, r: { p: V(), q: new T.Quaternion() }, tgt: null, fall: 0, hpv: 100, dz: false, ko: false, bar: makeSign(0.5, 0.12, 256, 64), first: true, hammer: makeHammer(), hm: false, iv: false, banned: false };
   r.g.root.visible = false; r.bar.mesh.visible = false; scene.add(r.g.root); scene.add(r.bar.mesh); scene.add(r.hammer); remotes[id] = r; return r;
 }
 function syncRemotes() {
@@ -946,10 +975,10 @@ function syncRemotes() {
     const pr = p.presence || {}, r = ensureRemote(p.peer);
     if (Array.isArray(pr.p) && pr.p.length >= 21) r.tgt = pr.p;
     if (Array.isArray(pr.gl) && pr.gl.length === 3) r.g.setGlove(pr.gl.map(v => clamp(v | 0, 0, 9)));
-    r.g.setCos('head', pr.hd | 0); r.g.setCos('face', pr.fc | 0); r.g.setCos('back', pr.bk | 0); r.g.setCos('arms', pr.am | 0); r.g.setBadge(pr.eb === 1);
+    r.g.setCos('head', pr.hd | 0); r.g.setCos('face', pr.fc | 0); r.g.setCos('back', pr.bk | 0); r.g.setCos('arms', pr.am | 0); r.am = pr.am | 0; r.sk = pr.sk | 0; r.g.setBadge(pr.eb === 1);
     r.hpv = pr.hp == null ? 100 : pr.hp; r.dz = !!pr.dz; r.ko = !!pr.ko; r.hm = !!pr.hm; r.iv = !!pr.iv;
   }
-  for (const id in remotes) if (!seen[id]) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); delete remotes[id]; }
+  for (const id in remotes) if (!seen[id]) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); if (remotes[id].shake) scene.remove(remotes[id].shake); delete remotes[id]; }
 }
 const qn = (a, i) => new T.Quaternion(a[i], a[i + 1], a[i + 2], a[i + 3]);
 function remoteUpdate(dt) {
@@ -961,7 +990,7 @@ function remoteUpdate(dt) {
     r.g.root.visible = r.bar.mesh.visible = !r.iv && !r.banned; // invisible players and banned players are not drawn
     r.g.pose(r.hp, r.hq, r.l, r.r, { fall: r.fall, floor: FLOOR, stun: r.dz });
     r.hammer.visible = r.hm && !r.iv && !r.banned; if (r.hammer.visible) { r.hammer.position.copy(r.r.p); r.hammer.quaternion.copy(r.r.q); }
-    r.bar.mesh.position.copy(r.hp).add(V(0, 0.4, 0)); r.bar.mesh.lookAt(hw); drawBar(r.bar, r.hpv, 'GORILLA');
+    r.bar.mesh.position.copy(r.hp).add(V(0, 0.4, 0)); r.bar.mesh.lookAt(hw); drawBar(r.bar, r.hpv, 'GOLLILA', !!(M && M.ko));
     if (M && id === M.opp) curTarget = { hp: r.hp, hq: r.hq, l: r.l, r: r.r, fall: r.fall, yaw: r.g.yaw };
   }
 }
@@ -970,7 +999,7 @@ const WIN_COINS = 100;
 let coins = 0; try { coins = Math.max(0, parseInt(localStorage.getItem('boxCoins'), 10) || 0); } catch (e) {}
 let onlineTxt = '', onlineCol = '#4ade80', onlineKey = '';
 function drawLobbySign() { // the sign at the start of the lobby: how to play, players online and your coins
-  const lines = [{ t: 'VR BOXING', size: 52, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 28 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 28 }];
+  const lines = [{ t: 'THRILLER OF THE GOLLILA', size: 40, color: '#fde047' }, { t: 'GREEN CIRCLE: TRAIN ON THE DUMMY', size: 28 }, { t: 'BLUE + RED CIRCLES: FIGHT A PLAYER', size: 28 }];
   if (onlineTxt) lines.push({ t: onlineTxt, size: 30, color: onlineCol });
   lines.push({ t: 'COINS: ' + coins, size: 44, color: '#fbbf24' });
   drawSign(lobbySign, lines);
@@ -994,7 +1023,7 @@ function netTick(now) {
   if (!room || now - lastNet < 90) return; lastNet = now;
   const q = rig.quaternion, hq = q.clone().multiply(headQ), L = hands.left, R = hands.right, lq = q.clone().multiply(L.grip.quaternion), rq = q.clone().multiply(R.grip.quaternion), hw = headW();
   const arr = [hw.x, hw.y, hw.z, hq.x, hq.y, hq.z, hq.w, L.last.x, L.last.y, L.last.z, lq.x, lq.y, lq.z, lq.w, R.last.x, R.last.y, R.last.z, rq.x, rq.y, rq.z, rq.w].map(arr3);
-  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1, hm: mods.hammer ? 1 : 0, iv: mods.invis ? 1 : 0, ad: modUnlocked ? 1 : 0, hd: cosEq.head, fc: cosEq.face, bk: cosEq.back, am: cosEq.arms, eb: cosEq.badge ? 1 : 0 });
+  room.presence({ p: arr, gl: GL.rgb.slice(), c: myCircle, hp: Math.round(hpMe), dz: daze > 0 ? 1 : 0, ko: koT > 0 ? 1 : 0, ar: M ? M.a : -1, hm: mods.hammer ? 1 : 0, iv: mods.invis ? 1 : 0, ad: modUnlocked ? 1 : 0, hd: cosEq.head, fc: cosEq.face, bk: cosEq.back, am: cosEq.arms, eb: cosEq.badge ? 1 : 0, sk: shakeCode() });
 }
 (async () => {
   if (banned) return;
@@ -1038,7 +1067,7 @@ let kbHits = 0; // knock out mode: how many hits you took this round (every one 
 function beginRound() {
   const k = M.ko, r = k ? KOA : RINGS[M.a + 1], sp = k ? 3.2 : 1.6;
   placeHead(r.x + (M.side ? sp : -sp), (k ? KOA.top : FLOOR) + 0.52, r.z, M.side ? Math.PI / 2 : -Math.PI / 2);
-  hpMe = 100; kbHits = 0; daze = 0; koT = 0; frozen = true; M.sentTO = false; M.fell = false; M.how = ''; M.phase = (M.round === 5 && !k) ? 'intro' : 'count'; M.t = performance.now();
+  hpMe = k ? 0 : 100; kbHits = 0; daze = 0; koT = 0; frozen = true; M.sentTO = false; M.fell = false; M.how = ''; M.phase = (M.round === 5 && !k) ? 'intro' : 'count'; M.t = performance.now();
 }
 function endRound(w, how) {
   M.score[w]++; M.lastW = w; M.how = how || 'KO!'; M.phase = 'between'; M.t = performance.now(); frozen = !M.ko; // in knock out mode the loser is left free so they can fall
@@ -1049,11 +1078,10 @@ function koHit(dmg, d) { // knock out mode: no health. Every hit you take sends 
   if (l < 0.2) { const r = remotes[M.opp]; if (r) { dx = hw.x - r.g.headC.x; dz = hw.z - r.g.headC.z; l = Math.hypot(dx, dz); } if (l < 0.01) { dx = 0; dz = -1; l = 1; } }
   dx /= l; dz /= l;
   const blk = !!(d && d.b), f = clamp(0.75 + dmg / 40, 0.8, 1.5);
-  if (!blk) kbHits++;
-  hpMe = Math.max(10, 100 - kbHits * 15);
-  const kb = blk ? 2.5 : Math.min(24, (3.5 + 2.5 * (kbHits - 1)) * f);
+  if (!blk) { kbHits++; hpMe += Math.round(clamp(6 + dmg * 0.6, 8, 28)); } // knock back percentage: every hit adds some
+  const kb = blk ? 2.5 : Math.min(24, 3.5 * (1 + hpMe / 30) * f); // the higher your percentage, the further you fly
   vel.set(dx * kb, 3.2 + Math.min(3, kbHits * 0.4), dz * kb); grounded = false;
-  playHit(clamp(dmg / 30, 0.2, 1)); popText(blk ? 'BLOCK' : 'x' + (kb / 3.5).toFixed(1), hw.clone().add(V(0, 0.25, 0)), blk ? '#93c5fd' : '#f87171');
+  playHit(clamp(dmg / 30, 0.2, 1)); popText(blk ? 'BLOCK' : Math.round(hpMe) + '%', hw.clone().add(V(0, 0.25, 0)), blk ? '#93c5fd' : '#f87171');
   try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, kb / 14), 120); } } catch (e) {}
 }
 function takeHit(dmg, head, d) {
@@ -1083,7 +1111,7 @@ function matchUpdate(now) {
       if ((outXZ && h.y < KOA.top + 0.3) || h.y < KOA.top - 0.45) { M.fell = true; const rd = { id: M.id, round: M.round, w: 1 - M.side, how: 'RING OUT!' }; for (const dl of [0, 150, 400]) setTimeout(() => { if (room) room.emit('rend', rd); }, dl); }
     }
     if (e > 60 && M.side === 0 && !M.sentTO && room) { // time is up: more health wins the round
-      M.sentTO = true; const r = remotes[M.opp]; room.emit('rend', { id: M.id, round: M.round, w: hpMe >= (r ? r.hpv : 0) ? 0 : 1, how: 'TIME!' });
+      M.sentTO = true; const r = remotes[M.opp]; room.emit('rend', { id: M.id, round: M.round, w: M.ko ? (hpMe <= (r ? r.hpv : 999) ? 0 : 1) : (hpMe >= (r ? r.hpv : 0) ? 0 : 1), how: 'TIME!' });
     }
   }
   else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5 || (M.ko && Math.max(M.score[0], M.score[1]) >= 3)) { M.phase = 'end'; M.t = now; awardMatch(); } else { M.round++; beginRound(); } } }
@@ -1207,7 +1235,7 @@ const COS = [
   { id: 1, slot: 'head', name: 'SANTA HAT', price: 300 }, { id: 2, slot: 'head', name: 'BOXING HEADGEAR', price: 500 }, { id: 4, slot: 'head', name: 'GOLD CROWN', price: 700 }, { id: 5, slot: 'head', name: 'TOP HAT', price: 400 },
   { id: 10, slot: 'face', name: 'SHADES', price: 250 }, { id: 11, slot: 'face', name: 'CLOWN NOSE', price: 200 }, { id: 12, slot: 'face', name: 'MUSTACHE', price: 150 },
   { id: 20, slot: 'back', name: 'HERO CAPE', price: 450 }, { id: 21, slot: 'back', name: 'BACKPACK', price: 350 }, { id: 22, slot: 'back', name: 'ANGEL WINGS', price: 800 },
-  { id: 30, slot: 'arms', name: 'GOLD CUFFS', price: 400 }, { id: 31, slot: 'arms', name: 'SPIKE BANDS', price: 600 }, { id: 32, slot: 'arms', name: 'NEON BANDS', price: 300 },
+  { id: 30, slot: 'arms', name: 'GOLD CUFFS', price: 400 }, { id: 31, slot: 'arms', name: 'SPIKE BANDS', price: 600 }, { id: 32, slot: 'arms', name: 'NEON BANDS', price: 300 }, { id: 33, slot: 'arms', name: 'PROTEIN SHAKE', price: 600 },
   { id: 3, slot: 'badge', name: 'EARLY ACCESS BADGE', price: 100 }
 ];
 const COS_SLOTS = ['head', 'face', 'back', 'arms', 'badge'], cosById = id => COS.find(c => c.id === id);
@@ -1297,7 +1325,7 @@ function panelAct(P, id) {
     if (cosOwned.includes(it.id)) P.msg = 'ALREADY OWNED - WEAR IT IN THE WARDROBE';
     else if (coins >= it.price) { addCoins(-it.price); cosOwned.push(it.id); cosEq[it.slot] = it.id; P.msg = 'BOUGHT ' + it.name; }
     else P.msg = 'NOT ENOUGH COINS';
-  } else { cosEq[it.slot] = cosEq[it.slot] === it.id ? 0 : it.id; P.msg = (cosEq[it.slot] ? 'WEARING ' : 'REMOVED ') + it.name; }
+  } else { cosEq[it.slot] = cosEq[it.slot] === it.id ? 0 : it.id; P.msg = it.id === 33 && cosEq.arms === 33 ? 'GRIP = GRAB IT. TOUCH THE CAP = OPEN' : (cosEq[it.slot] ? 'WEARING ' : 'REMOVED ') + it.name; }
   applyCos();
 }
 function panelHit(P, gc) { // which button of the panel is this glove on / touching?
@@ -1344,6 +1372,101 @@ function mirrorRender() {
   renderer.setRenderTarget(mirRT); renderer.clear(); renderer.render(scene, mirCam); renderer.setRenderTarget(prevRT);
   renderer.xr.enabled = xrOn; mirror.visible = mirFrame.visible = mirPost.visible = true; hands.left.mesh.visible = hl; hands.right.mesh.visible = hr; localG.root.visible = true; mirrorG.root.visible = false;
 }
+// ---- Protein shake (an ARMS cosmetic): it is strapped to your left forearm. Squeeze GRIP near it to take it off your arm, touch the cap with your other hand to open / close it,
+//      tip it over to pour, or hold the open bottle to your mouth to drink. Let go of GRIP and it jumps back onto your arm. ----
+function makeShake() { // bottle centred on its own middle, cap end = +y
+  const g = new T.Group();
+  g.add(new T.Mesh(new T.CylinderGeometry(0.034, 0.029, 0.17, 16, 1, true), cm(0xdbeafe, { transparent: true, opacity: 0.32, depthWrite: false })));
+  cpt(G_CYL, cm(0x1e293b), 0, -0.089, 0, 0.029, 0.012, 0.029, g);                       // base
+  g.liq = cpt(G_CYL, cm(0x9a6a45), 0, 0, 0, 0.0285, 0.16, 0.0285, g);                  // the shake inside
+  const lab = new T.Mesh(new T.CylinderGeometry(0.0345, 0.0315, 0.06, 16, 1, true), cm(0x2563eb)); lab.position.y = -0.015; g.add(lab); // blue label
+  cpt(G_CYL, cm(0xffffff), 0, -0.015, 0, 0.0352, 0.012, 0.0352, g);                     // white stripe
+  cpt(G_CYL, cm(0xf1f5f9), 0, 0.094, 0, 0.022, 0.022, 0.022, g);                        // neck
+  g.lid = new T.Group(); g.lid.position.set(0, 0.106, 0.022); g.add(g.lid);             // flip-top lid, hinged at the back
+  cpt(G_CYL, cm(0xf8fafc), 0, 0, -0.022, 0.026, 0.014, 0.026, g.lid); cpt(G_CYL, cm(0xef4444), 0, 0.009, -0.022, 0.012, 0.006, 0.012, g.lid);
+  g.openT = 0; g.level = 1;
+  g.setOpen = v => { g.openT += ((v ? 1.9 : 0) - g.openT) * 0.35; g.lid.rotation.x = g.openT; };
+  g.setLevel = l => { g.level = l; const h = Math.max(0.0001, 0.16 * l); g.liq.scale.y = h; g.liq.position.y = -0.08 + h / 2; g.liq.visible = l > 0.01; };
+  g.visible = false; return g;
+}
+const SK_TILT = new T.Quaternion().setFromAxisAngle(XA, -0.45); // held bottles lean a little forward
+COS_BUILD[33] = () => { const g = new T.Group(); ring(0.072, 0.012, 0.09, cm(0x1e293b), g); ring(0.072, 0.012, 0.27, cm(0x1e293b), g); return g; }; // the straps on the forearm
+function armXf(g, s, outP, outQ) { // where something strapped to arm s sits: middle of the forearm, on the upper side, cap towards the elbow
+  const E = g.root.localToWorld(g.fa[s].E.clone()), H = g.root.localToWorld(g.fa[s].H.clone()), d = E.clone().sub(H), l = d.length() || 1e-3; d.multiplyScalar(1 / l);
+  const n = V(0, 1, 0).addScaledVector(d, -d.y); if (n.lengthSq() < 0.01) n.set(0, 0, -1).addScaledVector(d, d.z); n.normalize();
+  outP.copy(E).add(H).multiplyScalar(0.5).addScaledVector(n, 0.075); outQ.setFromUnitVectors(Y, d);
+}
+function blip(f1, f2, dur, vol, type) { try { if (!actx) return; const o = actx.createOscillator(), gn = actx.createGain(), t = actx.currentTime; o.type = type || 'sine'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur); gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(gn); gn.connect(actx.destination); o.start(t); o.stop(t + dur); } catch (e) {} }
+function buzz(s, a, ms) { try { const gp = hands[s ? 'right' : 'left'].gp; if (gp && gp.hapticActuators && gp.hapticActuators[0]) gp.hapticActuators[0].pulse(a, ms); } catch (e) {} }
+function groundY(x, z) { // roughly where the floor is, so poured shake stops falling when it lands
+  if (Math.abs(x - KOA.x) < KOA.half && Math.abs(z - KOA.z) < KOA.half) return KOA.top;
+  for (const r of RINGS) if (Math.abs(x - r.x) < 3.95 && Math.abs(z - r.z) < 3.95) return FLOOR;
+  return 0.02;
+}
+const LIQ = { list: [], mesh: new T.InstancedMesh(new T.SphereGeometry(0.011, 6, 4), cm(0x9a6a45), 160), m: new T.Matrix4() };
+LIQ.mesh.count = 0; LIQ.mesh.frustumCulled = false; scene.add(LIQ.mesh);
+function liqUpdate(dt) {
+  const L = LIQ.list;
+  for (let i = L.length - 1; i >= 0; i--) { const p = L[i]; p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.life -= dt; if (p.life <= 0 || p.y < groundY(p.x, p.z)) { L[i] = L[L.length - 1]; L.pop(); } }
+  for (let i = 0; i < L.length; i++) { LIQ.m.makeTranslation(L[i].x, L[i].y, L[i].z); LIQ.mesh.setMatrixAt(i, LIQ.m); }
+  LIQ.mesh.count = L.length; LIQ.mesh.instanceMatrix.needsUpdate = true;
+}
+const SK = { g: null, held: -1, open: false, level: 1, grip: [false, false], cap: [false, false], capCool: 0, ret: 0, p: V(), q: new T.Quaternion(), rp: V(), rq: new T.Quaternion(), prev: V(), vel: V(), acc: 0, gulpT: 0, popT: 0 };
+function shakeCode() { return cosEq.arms !== 33 ? 0 : SK.held < 0 ? (SK.open ? 1 : 0) : 2 + SK.held * 2 + (SK.open ? 1 : 0); } // sent to other players: 0/1 on arm closed/open, 2-5 in left/right hand
+function shakeUpdate(dt, now) {
+  liqUpdate(dt); shakeRemotes();
+  if (!SK.g) { SK.g = makeShake(); scene.add(SK.g); }
+  if (cosEq.arms !== 33) { SK.g.visible = false; SK.held = -1; return; }
+  const inMatch = mode === 'match', mp = V(), mq = new T.Quaternion(); armXf(localG, 0, mp, mq);
+  SK.g.visible = true; SK.capCool -= dt;
+  for (let s = 0; s < 2; s++) { // grab with GRIP, let go to put it back on your arm
+    const gpd = hands[s ? 'right' : 'left'].gp, gr = !!(gpd && gpd.buttons[1] && gpd.buttons[1].value > 0.6);
+    if (gr && !SK.grip[s] && SK.held < 0 && !inMatch && localG.gc[s].distanceTo(SK.p) < 0.26) { SK.held = s; SK.ret = 0; buzz(s, 0.4, 50); blip(500, 700, 0.06, 0.08, 'triangle'); }
+    if (!gr && SK.held === s) { SK.held = -1; SK.ret = 0.18; SK.rp.copy(SK.p); SK.rq.copy(SK.q); buzz(s, 0.3, 40); }
+    SK.grip[s] = gr;
+  }
+  if (inMatch && SK.held >= 0) { SK.held = -1; SK.ret = 0.18; SK.rp.copy(SK.p); SK.rq.copy(SK.q); }
+  if (SK.held >= 0) { const H = hands[SK.held ? 'right' : 'left']; SK.p.copy(localG.gc[SK.held]); SK.q.copy(rig.quaternion).multiply(H.grip.quaternion).multiply(SK_TILT); }
+  else if (SK.ret > 0) { SK.ret -= dt; const t = clamp(1 - SK.ret / 0.18, 0, 1); SK.p.copy(SK.rp).lerp(mp, t); SK.q.copy(SK.rq).slerp(mq, t); }
+  else { SK.p.copy(mp); SK.q.copy(mq); }
+  SK.vel.lerp(SK.p.clone().sub(SK.prev).divideScalar(Math.max(dt, 1e-3)), 0.4); if (SK.vel.length() > 6) SK.vel.setLength(6); SK.prev.copy(SK.p);
+  const u = V(0, 1, 0).applyQuaternion(SK.q), capW = SK.p.clone().addScaledVector(u, 0.108);
+  for (let s = 0; s < 2; s++) { // touch the cap with a hand that is not holding the bottle: open / close
+    const near = SK.held !== s && localG.gc[s].distanceTo(capW) < 0.065;
+    if (near && !SK.cap[s] && SK.capCool <= 0) { SK.open = !SK.open; SK.capCool = 0.35; buzz(s, 0.5, 40); blip(SK.open ? 700 : 500, SK.open ? 1100 : 300, 0.05, 0.1, 'square'); }
+    SK.cap[s] = near;
+  }
+  if (SK.held < 0) { if (SK.level < 1) SK.level = Math.min(1, SK.level + 0.25 * dt); } // it fills itself up again while it is on your arm
+  else if (SK.open && SK.level > 0) {
+    const hw = headW(), hq = rig.quaternion.clone().multiply(headQ), mouth = hw.clone().add(V(0, -0.085, -0.07).applyQuaternion(hq)), lip = SK.p.clone().addScaledVector(u, 0.108);
+    if (lip.distanceTo(mouth) < 0.13 && u.y < 0.6) { // drinking
+      SK.level = Math.max(0, SK.level - 0.14 * dt); SK.gulpT -= dt; SK.popT -= dt;
+      if (SK.gulpT <= 0) { SK.gulpT = 0.5; blip(240, 120, 0.13, 0.16); buzz(SK.held, 0.25, 60); }
+      if (SK.popT <= 0) { SK.popT = 1.6; popText('GULP', mouth.clone().add(V(0, 0.12, 0)), '#fde68a'); }
+    } else if (u.y < 0.35) { // tipped over: it pours out
+      const st = clamp((0.35 - u.y) / 0.8, 0, 1.4); SK.level = Math.max(0, SK.level - 0.22 * st * dt); SK.acc += 90 * st * dt; buzz(SK.held, 0.12 * st, 30);
+      while (SK.acc >= 1) {
+        SK.acc -= 1; if (LIQ.list.length >= 160) break;
+        const v = u.clone().multiplyScalar(0.7 + 0.8 * st).addScaledVector(SK.vel, 0.6);
+        LIQ.list.push({ x: lip.x, y: lip.y, z: lip.z, vx: v.x + (Math.random() - 0.5) * 0.25, vy: v.y + (Math.random() - 0.5) * 0.15, vz: v.z + (Math.random() - 0.5) * 0.25, life: 2.5 });
+      }
+    }
+  }
+  SK.g.position.copy(SK.p); SK.g.quaternion.copy(SK.q); SK.g.setOpen(SK.open); SK.g.setLevel(SK.level);
+}
+function shakeRemotes() { // other players' bottles: on their arm, or in their hand, open or closed
+  for (const id in remotes) {
+    const r = remotes[id], on = r.am === 33 && r.g.root.visible;
+    if (on && !r.shake) { r.shake = makeShake(); scene.add(r.shake); }
+    if (!r.shake) continue;
+    r.shake.visible = on; if (!on) continue;
+    const sk = r.sk | 0;
+    if (sk >= 2) { const H = ((sk - 2) >> 1) ? r.r : r.l; r.shake.position.copy(r.g.gc[((sk - 2) >> 1)]); r.shake.quaternion.copy(H.q).multiply(SK_TILT); }
+    else armXf(r.g, 0, r.shake.position, r.shake.quaternion);
+    r.shake.setOpen(sk & 1); r.shake.setLevel(0.85);
+  }
+}
+
 // ---- If you ever end up under a floor (stuck in the ground), this puts you back on top of it ----
 function antiStuck() {
   const h = headW(), up = sweep(h, 0.05, V(0, 0.7, 0));
@@ -1434,7 +1557,7 @@ function banPlayer(id, r) {
 function doBan() { // you got banned: you leave the online lobby and can't come back on this device
   if (banned) return; banned = true; try { localStorage.setItem('boxBanned', '1'); } catch (e) {}
   const r = room; room = null; peerList = []; if (r && r.leave) { try { r.leave(false); } catch (e) {} }
-  for (const id in remotes) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); delete remotes[id]; }
+  for (const id in remotes) { scene.remove(remotes[id].g.root); scene.remove(remotes[id].bar.mesh); scene.remove(remotes[id].hammer); if (remotes[id].shake) scene.remove(remotes[id].shake); delete remotes[id]; }
   M = null; toLobby();
 }
 function toolsUpdate(dt, now) {
@@ -1507,10 +1630,10 @@ function gameFrame(dt, now) {
   circleUpdate(now); studioUpdate(); shopUpdate(); modPanelUpdate(); toolsUpdate(dt, now);
   const q = rig.quaternion;
   poseArgs = [headW().clone(), q.clone().multiply(headQ), { p: L.last.clone(), q: q.clone().multiply(L.grip.quaternion) }, { p: R.last.clone(), q: q.clone().multiply(R.grip.quaternion) }, {}];
-  localG.pose(...poseArgs);
+  localG.pose(...poseArgs); shakeUpdate(dt, now);
   dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now); ringGuard(dt);
   const m = hudText(); if (m) showMsg(m[0], m[1], m[2]); else clearMsg();
-  if (mode !== 'lobby') { hpS.mesh.visible = true; drawHp(M ? (remotes[M.opp] ? remotes[M.opp].hpv : 100) : DUM.hp, M ? 'R' + M.round + '  ' + M.score[M.side] + '-' + M.score[1 - M.side] : 'TRAINING'); } else hpS.mesh.visible = false;
+  if (mode !== 'lobby') { hpS.mesh.visible = true; drawHp(M ? (remotes[M.opp] ? remotes[M.opp].hpv : (M.ko ? 0 : 100)) : DUM.hp, M ? 'R' + M.round + '  ' + M.score[M.side] + '-' + M.score[1 - M.side] : 'TRAINING'); } else hpS.mesh.visible = false;
   if (now - tickT > 300) { tickT = now; matchTick(now); updateOnline(); }
   netTick(now); updatePops(dt);
   if ((cullT++ % 10) === 0) cullWorld();
