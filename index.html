@@ -254,9 +254,31 @@ const ringMeshes = RINGS.map(r => { const m = new T.Mesh(RING_GEO, RING_MAT); m.
 // collision: the baseplate plus every ring (the ring model is used as it is, just fewer triangles)
 const rp = RING_GEO.attributes.position.array, ri = RING_GEO.index.array, ringTris = new Float32Array(ri.length * 3);
 for (let t = 0; t < ri.length; t++) { ringTris[t * 3] = rp[ri[t] * 3]; ringTris[t * 3 + 1] = rp[ri[t] * 3 + 1]; ringTris[t * 3 + 2] = rp[ri[t] * 3 + 2]; }
-const triList = new Float32Array(18 + RINGS.length * ringTris.length);
+// invisible box around every ring: solid from both sides, so nobody walks, climbs or jumps in or out (players only get in through the circles / matches, which move them directly)
+const BOX_H = 4.5, BOX_TOP = 14, boxTris = [];
+(function () {
+  const st = 1.5, quad = (a, b, c, d) => { boxTris.push(...a, ...b, ...c, ...a, ...c, ...d); };
+  const n = Math.ceil(2 * BOX_H / st), m = Math.ceil(BOX_TOP / st);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    const u0 = -BOX_H + i * 2 * BOX_H / n, u1 = -BOX_H + (i + 1) * 2 * BOX_H / n, y0 = j * BOX_TOP / m, y1 = (j + 1) * BOX_TOP / m;
+    quad([u0, y0, -BOX_H], [u1, y0, -BOX_H], [u1, y1, -BOX_H], [u0, y1, -BOX_H]); // north
+    quad([u0, y0, BOX_H], [u1, y0, BOX_H], [u1, y1, BOX_H], [u0, y1, BOX_H]);     // south
+    quad([-BOX_H, y0, u0], [-BOX_H, y0, u1], [-BOX_H, y1, u1], [-BOX_H, y1, u0]); // west
+    quad([BOX_H, y0, u0], [BOX_H, y0, u1], [BOX_H, y1, u1], [BOX_H, y1, u0]);     // east
+  }
+  for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
+    const x0 = -BOX_H + i * 2 * BOX_H / n, x1 = -BOX_H + (i + 1) * 2 * BOX_H / n, z0 = -BOX_H + k * 2 * BOX_H / n, z1 = -BOX_H + (k + 1) * 2 * BOX_H / n;
+    quad([x0, BOX_TOP, z0], [x1, BOX_TOP, z0], [x1, BOX_TOP, z1], [x0, BOX_TOP, z1]); // lid
+  }
+})();
+const triList = new Float32Array(18 + RINGS.length * (ringTris.length + boxTris.length));
 triList.set([-60, 0, -70, 60, 0, -70, 60, 0, 50, -60, 0, -70, 60, 0, 50, -60, 0, 50], 0);
-RINGS.forEach((r, i) => { const off = 18 + i * ringTris.length; for (let j = 0; j < ringTris.length; j += 3) { triList[off + j] = ringTris[j] + r.x; triList[off + j + 1] = ringTris[j + 1]; triList[off + j + 2] = ringTris[j + 2] + r.z; } });
+RINGS.forEach((r, i) => {
+  const off = 18 + i * (ringTris.length + boxTris.length);
+  for (let j = 0; j < ringTris.length; j += 3) { triList[off + j] = ringTris[j] + r.x; triList[off + j + 1] = ringTris[j + 1]; triList[off + j + 2] = ringTris[j + 2] + r.z; }
+  const o2 = off + ringTris.length;
+  for (let j = 0; j < boxTris.length; j += 3) { triList[o2 + j] = boxTris[j] + r.x; triList[o2 + j + 1] = boxTris[j + 1]; triList[o2 + j + 2] = boxTris[j + 2] + r.z; }
+});
 
 // ---- Seats with spectators (gorillas that look like the player, no gloves) ----
 const npcProto = makeGorilla({ low: true, legs: true });
@@ -905,12 +927,18 @@ function takeHit(dmg, head) {
   hpMe = Math.max(0, hpMe - dmg); playHit(dmg / 60);
   try { for (const k of ['left', 'right']) { const g = hands[k].gp; if (g && g.hapticActuators && g.hapticActuators[0]) g.hapticActuators[0].pulse(Math.min(1, dmg / 40), 120); } } catch (e) {}
   if (dmg >= DAZE_DMG && daze <= 0 && hpMe > 0) daze = 3.5;
-  if (hpMe <= 0 && room) { koT = 3.5; room.emit('rend', { id: M.id, round: M.round, w: 1 - M.side, how: 'KO!' }); }
+  if (hpMe <= 0 && room) { // knocked out: tell everyone 3 times so a lost message can never leave the round stuck
+    koT = 3.5; const rd = { id: M.id, round: M.round, w: 1 - M.side, how: 'KO!' };
+    for (const dl of [0, 150, 400]) setTimeout(() => { if (room) room.emit('rend', rd); }, dl);
+  }
 }
 function matchUpdate(now) {
   if (!M) return;
   const e = (now - M.t) / 1000;
-  if (now - M.t0 > 4000 && !peerList.some(p => p.peer === M.opp)) { toLobby(); return; } // opponent left
+  if (now - M.t0 > 4000) { // opponent left? 3 seconds of grace so a short connection hiccup does not throw you out of the match
+    if (peerList.some(p => p.peer === M.opp)) M.missT = 0;
+    else { if (!M.missT) M.missT = now; if (now - M.missT > 3000) { toLobby(); return; } }
+  }
   if (M.phase === 'intro') { if (e > 2.5) { M.phase = 'count'; M.t = now; } }
   else if (M.phase === 'count') { if (e >= 3) { M.phase = 'fight'; M.t = now; frozen = false; } }
   else if (M.phase === 'fight') {
@@ -920,6 +948,18 @@ function matchUpdate(now) {
   }
   else if (M.phase === 'between') { if (e > 4) { if (M.round >= 5) { M.phase = 'end'; M.t = now; awardMatch(); } else { M.round++; beginRound(); } } }
   else if (M.phase === 'end') { if (e > 6) toLobby(); }
+}
+let outT = 0;
+function ringGuard(dt) { // out of the ropes (over the top or down in the gap beside the ring)? you are put back on your spot
+  const live = mode === 'train' || (mode === 'match' && M && M.phase === 'fight');
+  if (!live || koT > 0) { outT = 0; return; }
+  const r = M ? RINGS[M.a + 1] : RINGS[0], h = headW();
+  if (Math.abs(h.x - r.x) > 3.85 || Math.abs(h.z - r.z) > 3.85 || h.y < FLOOR - 0.1) outT += dt; else outT = 0;
+  if (outT > 0.4) {
+    outT = 0;
+    if (M) placeHead(r.x + (M.side ? 1.6 : -1.6), FLOOR + 0.52, r.z, M.side ? Math.PI / 2 : -Math.PI / 2);
+    else placeHead(r.x, FLOOR + 0.52, r.z + 2.4, 0);
+  }
 }
 function hudText() {
   if (banned) return ['YOU WERE BANNED', 'YOU CAN NOT JOIN THE LOBBY', '#f87171'];
@@ -1184,7 +1224,7 @@ function gameFrame(dt, now) {
   circleUpdate(now); studioUpdate(); modPanelUpdate(); toolsUpdate(dt, now);
   const q = rig.quaternion;
   localG.pose(headW(), q.clone().multiply(headQ), { p: L.last, q: q.clone().multiply(L.grip.quaternion) }, { p: R.last, q: q.clone().multiply(R.grip.quaternion) }, {});
-  dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now);
+  dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now); ringGuard(dt);
   const m = hudText(); if (m) showMsg(m[0], m[1], m[2]); else clearMsg();
   if (mode !== 'lobby') { hpS.mesh.visible = true; drawHp(M ? (remotes[M.opp] ? remotes[M.opp].hpv : 100) : DUM.hp, M ? 'R' + M.round + '  ' + M.score[M.side] + '-' + M.score[1 - M.side] : 'TRAINING'); } else hpS.mesh.visible = false;
   if (now - tickT > 300) { tickT = now; matchTick(now); updateOnline(); }
