@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.feathervr.boxing",
+    "sha256_cert_fingerprints": ["88:65:EF:C7:D6:CC:AF:2B:35:42:3F:59:A0:77:CA:14:11:6E:31:62:6C:E3:80:F4:D3:CD:0D:2A:D8:32:CB:5D"]
+  }
+}]
