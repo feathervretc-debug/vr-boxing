@@ -720,18 +720,15 @@ function physics(dt) {
     vel.addScaledVector(arms.right.dir, 40 * dt); vel.y += 9.8 * dt;
     if (vel.length() > 9) vel.setLength(9);
   }
-  if (modOn.fly && hands.right.gp && hands.right.gp.buttons[4] && hands.right.gp.buttons[4].pressed) { // fly mod: hold A to fly where you look
-    vel.addScaledVector(V(0, 0, -1).applyQuaternion(rig.quaternion.clone().multiply(headQ)), 40 * dt); vel.y += 9.8 * dt;
-    if (vel.length() > 9) vel.setLength(9);
-  }
+  if (mods.fly) flyStep(dt); // fly mod (mod menu)
   const gm = modOn.lowgrav ? 3 : 9.8;
-  if (modOn.wallwalk && wallT > 0) { vel.addScaledVector(wallN, -gm * dt); wallT -= dt; } else vel.y -= gm * dt; // wall walk: gravity pulls you into the surface you touched
+  if (modOn.wallwalk && wallT > 0) { vel.addScaledVector(wallN, -gm * dt); wallT -= dt; } else if (!mods.fly) vel.y -= gm * dt; // (no gravity while flying) wall walk: gravity pulls you into the surface you touched
   grounded = false;
   moveRig(vel.clone().multiplyScalar(dt));
   // friction on the floor, light drag in the air
   const k = Math.exp(-(!grounded ? P.airDrag : modOn.ice ? 0.3 : modOn.bouncy ? P.airDrag : P.groundFriction) * dt); // ice and bouncy mods
-  if (!flat.on) { vel.x *= k; vel.z *= k; }
-  if (grounded) vel.y *= k;
+  if (!flat.on && !mods.fly) { vel.x *= k; vel.z *= k; }
+  if (grounded && !mods.fly) vel.y *= k;
 }
 
 // ---- Online lobby without accounts: players meet through free public MQTT message servers ----
@@ -1039,6 +1036,7 @@ function netTick(now) {
   room.on('hit', msg => { const d = msg.data; if (d && M && d.id === M.id && d.to === myPeer && M.phase === 'fight') takeHit(+d.d || 0, !!d.h, d); });
   const isAdmin = pid => { const p = peerList.find(x => x.peer === pid); return !!(p && p.presence && p.presence.ad === 1); };
   room.on('ban', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) doBan(); });
+  room.on('vc', msg => { if (msg.isMe) return; const d = msg.data; if (d && d.to === room.id && typeof d.f === 'string') vcSignal(d.f, d); }); // voice chat set-up messages
   room.on('snow', msg => { if (msg.isMe) return; const d = msg.data; if (d && isFinite(d.x + d.y + d.z + d.vx + d.vy + d.vz)) snowSpawn(+d.x, +d.y, +d.z, +d.vx, +d.vy, +d.vz, false); }); // someone threw a snowball
   room.on('coin', msg => { const d = msg.data; if (d && d.to === myPeer && msg.peer !== myPeer && isAdmin(msg.peer)) { addCoins(100); popText('+100 COINS', headW().add(V(0, 0.25, 0)).addScaledVector(V(0, 0, -1).applyQuaternion(rig.quaternion.clone().multiply(headQ)), 0.8), '#fbbf24'); } });
   room.on('rend', msg => { const d = msg.data; if (d && M && d.id === M.id && d.round === M.round && M.phase === 'fight') endRound(d.w, d.how); });
@@ -1583,6 +1581,119 @@ function snowUpdate(dt, now) {
   for (let i = 0; i < P.length; i++) { SNOWP.m.makeTranslation(P[i].x, P[i].y, P[i].z); SNOWP.mesh.setMatrixAt(i, SNOWP.m); } SNOWP.mesh.count = P.length; SNOWP.mesh.instanceMatrix.needsUpdate = true;
 }
 
+// ---- Fly (mod menu): left stick = move where you look, A = up, B = down, left trigger = fast. Let go of everything and you hover. ----
+function flyStep(dt) {
+  const L = hands.left.gp, R = hands.right.gp; let sx = 0, sy = 0;
+  if (L && L.axes) { sx = L.axes[2] || L.axes[0] || 0; sy = L.axes[3] || L.axes[1] || 0; }
+  if (Math.hypot(sx, sy) < 0.15) sx = sy = 0;
+  const hq = rig.quaternion.clone().multiply(headQ), f = V(0, 0, -1).applyQuaternion(hq), r = V(1, 0, 0).applyQuaternion(hq), want = V();
+  want.addScaledVector(f, -sy).addScaledVector(r, sx);
+  want.y += ((R && R.buttons[4] && R.buttons[4].pressed) ? 0.9 : 0) - ((R && R.buttons[5] && R.buttons[5].pressed) ? 0.9 : 0);
+  want.multiplyScalar(6 * ((L && L.buttons[0] && L.buttons[0].value > 0.5) ? 2 : 1));
+  vel.lerp(want, 1 - Math.exp(-5 * dt));
+}
+
+// ---- Proximity chat: talk to players near you (voice goes straight between headsets, quieter the further away they are) ----
+// The game's online lobby is used only to swap the connection details. Press X (left controller) to mute / unmute your mic.
+const VC_RANGE = 18, VC_CONNECT = 22, VC_DROP = 28;
+const VC = { pcs: {}, stream: null, state: 'off', ready: false, tried: false, muted: false, xPrev: false, cool: {}, t: 0, buf: new Uint8Array(256) };
+const VC_ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+const vcSend = (to, o) => { if (room) room.emit('vc', Object.assign({ to, f: room.id }, o)); };
+async function vcInitMic() {
+  if (VC.tried) return; VC.tried = true;
+  const done = () => { VC.ready = true; };
+  setTimeout(done, 10000); // never wait forever for the permission question
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) throw new Error('no voice');
+    VC.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+    VC.state = 'on'; popText('MIC ON  (X = MUTE)', headW().add(V(0, 0.3, -0.5)), '#4ade80');
+  } catch (e) { VC.state = 'blocked'; popText('MIC BLOCKED - YOU CAN STILL HEAR PLAYERS', headW().add(V(0, 0.3, -0.5)), '#f87171'); }
+  done();
+}
+function vcClose(id, notify) {
+  const c = VC.pcs[id]; if (!c) return; delete VC.pcs[id];
+  if (notify) vcSend(id, { k: 'bye' });
+  try { c.pc.close(); } catch (e) {}
+  try { if (c.src) c.src.disconnect(); if (c.panner) c.panner.disconnect(); if (c.gain) c.gain.disconnect(); if (c.el) c.el.srcObject = null; } catch (e) {}
+  if (c.dot) scene.remove(c.dot);
+  VC.cool[id] = performance.now() + 5000;
+}
+function vcNew(id, offerer) {
+  const pc = new RTCPeerConnection(VC_ICE), c = { id, pc, pending: [], t: performance.now(), up: false, level: 0, offerer, answered: false };
+  VC.pcs[id] = c;
+  pc.onicecandidate = e => { if (e.candidate) vcSend(id, { k: 'ice', c: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate }); };
+  pc.ontrack = e => vcAttach(c, e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]));
+  pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') c.up = true; if (pc.connectionState === 'failed' || pc.connectionState === 'closed') vcClose(id); };
+  if (offerer) { if (VC.stream) VC.stream.getAudioTracks().forEach(t => pc.addTrack(t, VC.stream)); else pc.addTransceiver('audio', { direction: 'recvonly' }); }
+  return c;
+}
+async function vcOffer(id) {
+  const c = vcNew(id, true);
+  try { const o = await c.pc.createOffer(); await c.pc.setLocalDescription(o); vcSend(id, { k: 'offer', s: o.sdp }); } catch (e) { vcClose(id); }
+}
+function vcAttach(c, stream) { // their voice -> a 3D sound that comes from their head
+  try {
+    if (c.src || !actx) return;
+    const a = new Audio(); a.srcObject = stream; a.muted = true; a.play().catch(() => {}); c.el = a; // (browsers only deliver the stream if it is also attached to an element)
+    c.src = actx.createMediaStreamSource(stream); c.an = actx.createAnalyser(); c.an.fftSize = 256;
+    c.panner = actx.createPanner(); c.panner.panningModel = 'HRTF'; c.panner.distanceModel = 'linear'; c.panner.refDistance = 1; c.panner.maxDistance = VC_RANGE; c.panner.rolloffFactor = 1;
+    c.gain = actx.createGain(); c.gain.gain.value = 1.5;
+    c.src.connect(c.an); c.src.connect(c.panner); c.panner.connect(c.gain); c.gain.connect(actx.destination);
+  } catch (e) {}
+}
+async function vcSignal(from, d) {
+  try {
+    if (d.k === 'offer') {
+      if (VC.pcs[from]) vcClose(from);
+      const c = vcNew(from, false); await c.pc.setRemoteDescription({ type: 'offer', sdp: d.s });
+      const tr = c.pc.getTransceivers().find(t => t.receiver && t.receiver.track && t.receiver.track.kind === 'audio'), tk = VC.stream && VC.stream.getAudioTracks()[0];
+      if (tr && tk) { await tr.sender.replaceTrack(tk); tr.direction = 'sendrecv'; } // answer with my mic too
+      for (const ic of c.pending) { try { await c.pc.addIceCandidate(ic); } catch (e) {} } c.pending = [];
+      const ans = await c.pc.createAnswer(); await c.pc.setLocalDescription(ans); vcSend(from, { k: 'answer', s: ans.sdp });
+    } else if (d.k === 'answer') {
+      const c = VC.pcs[from]; if (!c || c.pc.signalingState !== 'have-local-offer') return;
+      await c.pc.setRemoteDescription({ type: 'answer', sdp: d.s }); c.answered = true;
+      for (const ic of c.pending) { try { await c.pc.addIceCandidate(ic); } catch (e) {} } c.pending = [];
+    } else if (d.k === 'ice') {
+      const c = VC.pcs[from]; if (!c || !d.c) return;
+      if (c.pc.remoteDescription) { try { await c.pc.addIceCandidate(d.c); } catch (e) {} } else c.pending.push(d.c);
+    } else if (d.k === 'bye') vcClose(from);
+  } catch (e) { vcClose(from); }
+}
+function voiceTick(dt, now) {
+  // X (left controller) = mute / unmute
+  const xb = hands.left.gp && hands.left.gp.buttons[4], xp = !!(xb && xb.pressed);
+  if (xp && !VC.xPrev) {
+    if (VC.stream) { VC.muted = !VC.muted; VC.stream.getAudioTracks().forEach(t => { t.enabled = !VC.muted; }); popText(VC.muted ? 'MIC MUTED' : 'MIC ON', headW().add(V(0, 0.3, -0.5)), VC.muted ? '#f87171' : '#4ade80'); }
+    else if (VC.state === 'blocked') popText('MIC BLOCKED IN BROWSER SETTINGS', headW().add(V(0, 0.3, -0.5)), '#f87171');
+  }
+  VC.xPrev = xp;
+  if (!room || !VC.ready || !window.RTCPeerConnection) return;
+  const h = headW(), hq = rig.quaternion.clone().multiply(headQ);
+  if (actx) { // where your ears are
+    const L = actx.listener, f = V(0, 0, -1).applyQuaternion(hq), u = V(0, 1, 0).applyQuaternion(hq);
+    if (L.positionX) { L.positionX.value = h.x; L.positionY.value = h.y; L.positionZ.value = h.z; L.forwardX.value = f.x; L.forwardY.value = f.y; L.forwardZ.value = f.z; L.upX.value = u.x; L.upY.value = u.y; L.upZ.value = u.z; }
+    else if (L.setPosition) { L.setPosition(h.x, h.y, h.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
+  }
+  VC.t -= dt;
+  if (VC.t <= 0) { // every half second: start talking to people who came close, stop for people who went away
+    VC.t = 0.5;
+    for (const id in remotes) { const r = remotes[id]; if (!r.g.root.visible || r.banned) continue; const d = r.g.headC.distanceTo(h), c = VC.pcs[id];
+      if (!c && d < VC_CONNECT && room.id < id && performance.now() > (VC.cool[id] || 0)) vcOffer(id);
+      else if (c && d > VC_DROP) vcClose(id, true); }
+  }
+  Object.keys(VC.pcs).forEach(id => {
+    const c = VC.pcs[id], r = remotes[id]; if (!r) { vcClose(id); return; }
+    if (c.offerer && !c.answered && performance.now() - c.t > 7000) { vcClose(id); return; } // no answer: try again later
+    if (!c.up && performance.now() - c.t > 20000) { vcClose(id); return; }
+    const p = r.g.headC;
+    if (c.panner) { if (c.panner.positionX) { c.panner.positionX.value = p.x; c.panner.positionY.value = p.y; c.panner.positionZ.value = p.z; } else c.panner.setPosition(p.x, p.y, p.z); }
+    if (c.an) { c.an.getByteTimeDomainData(VC.buf); let s = 0; for (let i = 0; i < VC.buf.length; i++) { const v = (VC.buf[i] - 128) / 128; s += v * v; } c.level = Math.sqrt(s / VC.buf.length); }
+    if (!c.dot) { c.dot = new T.Mesh(G_SPH, bm(0x22c55e)); c.dot.scale.setScalar(0.035); scene.add(c.dot); } // green dot over a head = they are talking
+    c.dot.visible = c.level > 0.03 && r.g.root.visible; c.dot.position.set(p.x, p.y + 0.42, p.z);
+  });
+}
+
 // ---- If you ever end up under a floor (stuck in the ground), this puts you back on top of it ----
 function antiStuck() {
   const h = headW(), up = sweep(h, 0.05, V(0, 0.7, 0));
@@ -1622,7 +1733,7 @@ function makeGun() {
 const hammerG = makeHammer(), gunG = makeGun(), gunLaser = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 6), new T.MeshBasicMaterial({ color: 0xfbbf24 }));
 gunLaser.visible = false; patchFx(gunLaser.material); scene.add(hammerG); scene.add(gunG); scene.add(gunLaser);
 
-const MODROWS = [['block', 'INFINITE BLOCK'], ['dmg', 'INFINITE DAMAGE'], ['coin', '100 COINS GUN'], ['hammer', 'BAN HAMMER'], ['invis', 'INVISIBLE']];
+const MODROWS = [['block', 'INFINITE BLOCK'], ['dmg', 'INFINITE DAMAGE'], ['coin', '100 COINS GUN'], ['hammer', 'BAN HAMMER'], ['invis', 'INVISIBLE'], ['fly', 'FLY']];
 const modPanel = makeSign(0.3, 0.3, 512, 512), MPPM = 512 / 0.3;
 modPanel.mesh.visible = false; modPanel.mesh.renderOrder = 10; scene.add(modPanel.mesh);
 function drawModPanel(hv) {
@@ -1632,10 +1743,10 @@ function drawModPanel(hv) {
   rrect(c, 16, 16, 480, 70, 14); c.fillStyle = g; c.fill();
   c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.textAlign = 'left'; c.font = 'bold 40px monospace'; c.fillText('MOD MENU', 36, 52);
   MODROWS.forEach(([k, label], i) => {
-    const y = 110 + i * 72, on = !!mods[k], h = hv === k;
-    rrect(c, 24, y, 464, 62, 14); c.fillStyle = h ? '#7c3aed' : on ? '#173d2c' : '#1b1b2e'; c.fill(); c.lineWidth = 2; c.strokeStyle = h ? '#e9d5ff' : on ? '#22c55e' : '#3b3b5c'; c.stroke();
-    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 28px monospace'; c.fillText(label, 40, y + 32);
-    c.textAlign = 'right'; c.font = 'bold 26px monospace'; c.fillStyle = on ? '#4ade80' : '#f87171'; c.fillText(on ? 'ON' : 'OFF', 470, y + 32);
+    const y = 100 + i * 60, on = !!mods[k], h = hv === k;
+    rrect(c, 24, y, 464, 52, 14); c.fillStyle = h ? '#7c3aed' : on ? '#173d2c' : '#1b1b2e'; c.fill(); c.lineWidth = 2; c.strokeStyle = h ? '#e9d5ff' : on ? '#22c55e' : '#3b3b5c'; c.stroke();
+    c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = 'bold 26px monospace'; c.fillText(label, 40, y + 27);
+    c.textAlign = 'right'; c.font = 'bold 26px monospace'; c.fillStyle = on ? '#4ade80' : '#f87171'; c.fillText(on ? 'ON' : 'OFF', 470, y + 27);
   });
   c.textAlign = 'center'; c.fillStyle = '#6b6b8a'; c.font = '20px monospace'; c.fillText('touch with your right glove  |  Y = close', 256, 488);
   modPanel.tex.needsUpdate = true;
@@ -1645,6 +1756,7 @@ function setMod(k) { // the coin gun and the ban hammer both go in your right ha
   mods[k] = !mods[k];
   if (k === 'coin' && mods.coin) mods.hammer = false;
   if (k === 'hammer' && mods.hammer) mods.coin = false;
+  if (k === 'fly') { vel.set(0, 0, 0); if (mods.fly) popText('FLY: LEFT STICK MOVE, A UP, B DOWN', headW().add(V(0, 0.3, -0.5)), '#c4b5fd'); }
   drawModPanel(k);
 }
 let yPrev2 = false, modHover = null, modPressed = false;
@@ -1657,7 +1769,7 @@ function modPanelUpdate() { // press Y (left controller) to open / close; touch 
   modPanel.mesh.position.copy(base).add(V(0, 0.2, 0)).addScaledVector(hp.clone().sub(base).normalize(), 0.06); // floats above your left hand
   modPanel.mesh.lookAt(hp); modPanel.mesh.updateMatrixWorld(true);
   const lp = modPanel.mesh.worldToLocal(localG.gc[1].clone()), cx = 256 + lp.x * MPPM, cy = 256 - lp.y * MPPM; let hover = null;
-  if (lp.z > -0.1 && lp.z < 0.12) MODROWS.forEach(([k], i) => { const y0 = 110 + i * 72; if (cx > 24 && cx < 488 && cy > y0 && cy < y0 + 62) hover = k; });
+  if (lp.z > -0.1 && lp.z < 0.12) MODROWS.forEach(([k], i) => { const y0 = 100 + i * 60; if (cx > 24 && cx < 488 && cy > y0 && cy < y0 + 52) hover = k; });
   if (hover !== modHover) { modHover = hover; drawModPanel(hover); }
   const touching = !!hover && lp.z < 0.1;
   if (touching && !modPressed) { modPressed = true; setMod(hover); } else if (!touching) modPressed = false;
@@ -1746,7 +1858,7 @@ function gameFrame(dt, now) {
   circleUpdate(now); studioUpdate(); shopUpdate(); modPanelUpdate(); toolsUpdate(dt, now);
   const q = rig.quaternion;
   poseArgs = [headW().clone(), q.clone().multiply(headQ), { p: L.last.clone(), q: q.clone().multiply(L.grip.quaternion) }, { p: R.last.clone(), q: q.clone().multiply(R.grip.quaternion) }, {}];
-  localG.pose(...poseArgs); shakeUpdate(dt, now); bagUpdate(dt); snowUpdate(dt, now);
+  localG.pose(...poseArgs); shakeUpdate(dt, now); bagUpdate(dt); snowUpdate(dt, now); voiceTick(dt, now);
   dummyUpdate(dt, now); remoteUpdate(dt); checkHits(dt); matchUpdate(now); ringGuard(dt);
   const m = hudText(); if (m) showMsg(m[0], m[1], m[2]); else clearMsg();
   if (mode !== 'lobby') { hpS.mesh.visible = true; drawHp(M ? (remotes[M.opp] ? remotes[M.opp].hpv : (M.ko ? 0 : 100)) : DUM.hp, M ? 'R' + M.round + '  ' + M.score[M.side] + '-' + M.score[1 - M.side] : 'TRAINING'); } else hpS.mesh.visible = false;
@@ -1818,7 +1930,7 @@ async function startVR() {
     s.addEventListener('end', () => { vrActive = false; inited = false; showTap('Tap anywhere to enter VR again'); });
     await renderer.xr.setSession(s);
     try { renderer.xr.setFoveation(1); } catch (e) {}
-    vrActive = true; ui.style.display = 'none'; wake();
+    vrActive = true; ui.style.display = 'none'; wake(); try { vcInitMic(); } catch (e) {} // ask for the microphone once VR is running
   } catch (e) { showTap(navigator.xr ? 'Tap anywhere to enter VR' : 'VR is not available here. Open this link in the Meta Quest Browser.'); }
   vrStarting = false;
 }
