@@ -1938,7 +1938,14 @@ if (navigator.xr && navigator.xr.addEventListener) navigator.xr.addEventListener
 (async () => {
   let ok = false;
   try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) {}
-  if (ok) startVR(); else showTap('VR is not available here. Open this link in the Meta Quest Browser.');
+  if (!ok) {
+    showTap('VR is not available here. Open this link in the Meta Quest Browser.');
+    return;
+  }
+  // Meta Quest immersive PWAs may auto-enter VR after the app icon is launched.
+  // In a normal browser tab, keep the user-gesture tap fallback.
+  if (window.getDigitalGoodsService !== undefined) startVR();
+  else showTap('Tap anywhere to enter VR');
 })();
 
 </script>
