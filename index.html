@@ -14,6 +14,8 @@
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 0 0 1px rgba(0,0,0,.5);display:none;z-index:5;pointer-events:none}
+#deskhint{position:fixed;left:12px;bottom:12px;z-index:6;color:#fff;font:13px/1.5 monospace;background:rgba(10,12,20,.6);padding:8px 12px;border-radius:8px;display:none;white-space:pre;pointer-events:none}
 #ui{position:fixed;z-index:10;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(92vw,460px);background:var(--card);border-radius:16px;padding:16px 18px;backdrop-filter:blur(8px);text-align:center}
 h1{margin:0 0 6px;font-size:1.15rem}
 p{margin:6px 0;font-size:.9rem;opacity:.9}
@@ -22,6 +24,7 @@ button:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
+<div id="cross"></div><div id="deskhint"></div>
 <div id="ui">
   <h1>Thriller Of The Gollila</h1>
   <p>Train on the dummy, or step into a circle to fight another player. Everyone who opens this page is in the same lobby. Swing your arms to move, punch to hit.</p>
@@ -1847,7 +1850,7 @@ function gameFrame(dt, now) {
     for (const h of [L, R]) { settleHand(h); h.was = false; }
     lastHead.copy(headW()); lastPos.copy(rig.position); vel.set(0, 0, 0);
   } else {
-    update(dt); physics(dt);
+    if (DESK.on) { deskStep(dt); physics(dt); } else { update(dt); physics(dt); }
   }
   if ((antiT++ % 6) === 0) antiStuck();
   checkCornerDrop();
@@ -1890,6 +1893,60 @@ function fxRender(now) {
 }
 scene.traverse(o => { if (o.material) patchFx(o.material); });
 
+// ---- Desktop mode: play in a normal browser window (Windows / Mac / Linux) with keyboard and mouse. No headset needed. ----
+const DESK = { on: false, keys: {}, yaw: 0, pitch: 0, mb: [false, false], pt: [0, 0], fPrev: false };
+const fakePad = () => ({ buttons: Array.from({ length: 7 }, () => ({ value: 0, pressed: false })), axes: [0, 0, 0, 0], hapticActuators: [{ pulse() {} }] }); // a pretend controller
+function startDesktop() {
+  if (DESK.on || vrActive) return; DESK.on = true;
+  ui.style.display = 'none'; try { initAudio(); } catch (e) {}
+  for (const k of ['left', 'right']) { const g = new T.Object3D(); rig.add(g); g.visible = true; hands[k].grip = g; hands[k].gp = fakePad(); }
+  headLocal.set(0, 1.6, 0); camera.fov = 75; camera.updateProjectionMatrix(); inited = false;
+  document.getElementById('cross').style.display = 'block';
+  const hint = document.getElementById('deskhint'); hint.style.display = 'block';
+  hint.textContent = 'WASD move    mouse look    Space jump    Shift sprint\nLeft click = right punch    Right click = left punch\nF = fly (Space up, C down, Shift fast)\nM = mod menu    X = mute mic    Esc = free the mouse (click to come back)';
+  try { renderer.domElement.requestPointerLock(); } catch (e) {}
+  try { vcInitMic(); } catch (e) {}
+}
+addEventListener('keydown', e => { if (!DESK.on) return; DESK.keys[e.code] = true; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); });
+addEventListener('keyup', e => { DESK.keys[e.code] = false; });
+addEventListener('blur', () => { DESK.keys = {}; DESK.mb = [false, false]; });
+addEventListener('mousemove', e => { if (!DESK.on || document.pointerLockElement !== renderer.domElement) return; DESK.yaw -= e.movementX * 0.0022; DESK.pitch = clamp(DESK.pitch - e.movementY * 0.0022, -1.5, 1.5); });
+addEventListener('mousedown', e => {
+  if (!DESK.on) return;
+  if (document.pointerLockElement !== renderer.domElement) { try { renderer.domElement.requestPointerLock(); } catch (er) {} return; }
+  if (e.button === 0) { DESK.mb[1] = true; DESK.pt[1] = DESK.pt[1] || 0.001; } // left click: right hand punches
+  if (e.button === 2) { DESK.mb[0] = true; DESK.pt[0] = DESK.pt[0] || 0.001; } // right click: left hand punches
+});
+addEventListener('mouseup', e => { if (e.button === 0) DESK.mb[1] = false; if (e.button === 2) DESK.mb[0] = false; });
+addEventListener('contextmenu', e => { if (DESK.on) e.preventDefault(); });
+function deskFrame(dt) { // look around, move the pretend hands, feed the pretend controllers
+  const k = DESK.keys, L = hands.left, R = hands.right;
+  headQ.setFromEuler(new T.Euler(DESK.pitch, DESK.yaw, 0, 'YXZ')); camera.position.copy(headLocal); camera.quaternion.copy(headQ);
+  for (let s = 0; s < 2; s++) { // hands sit in front of you; a click throws a punch
+    if (DESK.pt[s] > 0) { DESK.pt[s] += dt / 0.2; if (DESK.pt[s] >= 1) DESK.pt[s] = 0; }
+    const ext = DESK.pt[s] > 0 ? Math.sin(Math.PI * DESK.pt[s]) * 0.75 : 0, h = s ? R : L;
+    h.grip.position.copy(headLocal).add(V(s ? 0.2 : -0.2, -0.28 + 0.1 * ext, -0.5 - ext).applyQuaternion(headQ)); h.grip.quaternion.copy(headQ); h.grip.visible = true;
+  }
+  const Lg = L.gp, Rg = R.gp, set = (b, on) => { b.pressed = on; b.value = on ? 1 : 0; };
+  Lg.axes[2] = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0); Lg.axes[3] = (k.KeyS ? 1 : 0) - (k.KeyW ? 1 : 0); // "left stick" = WASD (used when flying)
+  set(Lg.buttons[0], !!(k.ShiftLeft || k.ShiftRight)); set(Lg.buttons[1], !!k.KeyQ); set(Lg.buttons[4], !!k.KeyX); set(Lg.buttons[5], !!k.KeyM);
+  set(Rg.buttons[0], DESK.mb[1]); set(Rg.buttons[1], !!k.KeyE); set(Rg.buttons[4], !!k.Space); set(Rg.buttons[5], !!k.KeyC);
+  const f = !!k.KeyF, say = t => popText(t, headW().add(V(0, 0.15, -0.8).applyQuaternion(rig.quaternion.clone().multiply(headQ))), '#c4b5fd');
+  if (f && !DESK.fPrev) { if (mode === 'match') say('NO FLYING IN FIGHTS'); else { mods.fly = !mods.fly; vel.set(0, 0, 0); say(mods.fly ? 'FLY ON  (SPACE UP, C DOWN, SHIFT FAST)' : 'FLY OFF'); } }
+  DESK.fPrev = f; if (mode === 'match' && mods.fly) mods.fly = false;
+}
+function deskStep(dt) { // walking with the keyboard instead of swinging arms; the normal physics still handle gravity and walls
+  const k = DESK.keys;
+  if (!mods.fly) {
+    const hq = rig.quaternion.clone().multiply(headQ), fw = V(0, 0, -1).applyQuaternion(hq), rt = V(1, 0, 0).applyQuaternion(hq); fw.y = 0; rt.y = 0; fw.normalize(); rt.normalize();
+    const want = V().addScaledVector(fw, (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)).addScaledVector(rt, (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0));
+    if (want.lengthSq() > 0) { want.normalize().multiplyScalar(k.ShiftLeft || k.ShiftRight ? 7 : 4.2); const a = 1 - Math.exp(-(grounded ? 14 : 3) * dt); vel.x += (want.x - vel.x) * a; vel.z += (want.z - vel.z) * a; }
+    if (k.Space && grounded) vel.y = 5.4;
+  }
+  for (const h of [hands.left, hands.right]) { settleHand(h); h.was = false; }
+  lastHead.copy(headW()); lastPos.copy(rig.position);
+}
+
 // ---- Loop ----
 const clock = new T.Clock();
 renderer.setAnimationLoop((t, frame) => {
@@ -1904,6 +1961,11 @@ renderer.setAnimationLoop((t, frame) => {
       if (!inited) { init(); settleHand(L); settleHand(R); }
       gameFrame(dt, performance.now());
     }
+  } else if (DESK.on) {
+    deskFrame(dt);
+    if (!placedReal) { placedReal = true; toLobby(); }
+    if (!inited) { init(); settleHand(hands.left); settleHand(hands.right); }
+    gameFrame(dt, performance.now());
   } else { cullWorld(); }
   fxRender(performance.now());
 });
@@ -1915,8 +1977,13 @@ const msg = document.getElementById('msg'), ui = document.getElementById('ui');
 let vrStarting = false, vrActive = false, tapArmed = false;
 function armTap() { // tap / click / key anywhere = a user gesture, which lets the browser start VR
   if (tapArmed) return; tapArmed = true;
-  const go = () => { tapArmed = false; for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) removeEventListener(ev, go); startVR(); };
+  const go = e => { tapArmed = false; for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) removeEventListener(ev, go); if (e && e.type === 'keydown' && e.code === 'KeyD') startDesktop(); else startVR(); };
   for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, go);
+}
+let deskArmed = false;
+function showDesk() { // no VR headset here: play with keyboard and mouse
+  ui.style.display = ''; msg.textContent = 'No headset found. Click to play on this computer: WASD to move, mouse to look, click to punch, F to fly.';
+  if (deskArmed) return; deskArmed = true; const go = () => { removeEventListener('click', go); deskArmed = false; startDesktop(); }; addEventListener('click', go);
 }
 function showTap(text) { ui.style.display = ''; msg.textContent = text; armTap(); }
 async function startVR() {
@@ -1931,21 +1998,14 @@ async function startVR() {
     await renderer.xr.setSession(s);
     try { renderer.xr.setFoveation(1); } catch (e) {}
     vrActive = true; ui.style.display = 'none'; wake(); try { vcInitMic(); } catch (e) {} // ask for the microphone once VR is running
-  } catch (e) { showTap(navigator.xr ? 'Tap anywhere to enter VR' : 'VR is not available here. Open this link in the Meta Quest Browser.'); }
+  } catch (e) { if (navigator.xr) showTap('Tap anywhere to enter VR   (or press D to play with keyboard and mouse)'); else showDesk(); }
   vrStarting = false;
 }
 if (navigator.xr && navigator.xr.addEventListener) navigator.xr.addEventListener('sessiongranted', startVR); // installed apps on Quest are allowed to start VR straight away
 (async () => {
   let ok = false;
   try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) {}
-  if (!ok) {
-    showTap('VR is not available here. Open this link in the Meta Quest Browser.');
-    return;
-  }
-  // Meta Quest immersive PWAs may auto-enter VR after the app icon is launched.
-  // In a normal browser tab, keep the user-gesture tap fallback.
-  if (window.getDigitalGoodsService !== undefined) startVR();
-  else showTap('Tap anywhere to enter VR');
+  if (ok) startVR(); else showDesk();
 })();
 
 </script>
